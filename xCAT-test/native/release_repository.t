@@ -46,7 +46,8 @@ for my $repo (qw(xcat-core xcat-dep xcat-dep-common)) {
 }
 command($root, 'cp', '-a', repo_path('build-utils'), "$root/work/build-utils");
 for my $relative (qw(buildrpms.pl
-    xCAT-genesis-scripts/usr/lib/xcat/fips.sh xCAT/postscripts/xcatlib.sh),
+    xCAT-genesis-scripts/usr/lib/xcat/fips.sh xCAT/postscripts/xcatlib.sh
+    xCAT-genesis-scripts/usr/bin/bmcsetup xCAT/postscripts/bmcsetup),
     netboot_policy_artifacts()) {
     make_path(dirname("$root/work/$relative"));
     copy(repo_path($relative), "$root/work/$relative") or die "copy $relative: $!";
