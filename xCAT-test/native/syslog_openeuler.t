@@ -4,37 +4,32 @@ use warnings;
 use Cwd qw(abs_path);
 use File::Copy qw(copy);
 use File::Path qw(make_path);
+use File::Slurper qw(read_binary write_binary);
 use File::Temp qw(tempdir);
 use FindBin;
+use lib "$FindBin::Bin/../lib";
+use XCAT::Test::File qw(repo_path);
 use Test::More;
 
 plan skip_all => 'requires Linux root and mount/network namespaces' unless $^O eq 'linux' && $> == 0;
 plan skip_all => 'namespaces unavailable' if system('unshare -mnpf --mount-proc -- true >/dev/null 2>&1');
 plan skip_all => 'requires native rsyslogd, logger, ip, ss and setpriv'
     if system(q{for tool in rsyslogd logger ip ss setpriv; do command -v "$tool" >/dev/null || exit 1; done});
-my $source = $ENV{XCAT_SYSLOG_SOURCE_ROOT} || abs_path("$FindBin::Bin/../..");
+my $source = $ENV{XCAT_SYSLOG_SOURCE_ROOT} || repo_path('.');
 my $tmp = tempdir(DIR => '/var/tmp', CLEANUP => !$ENV{XCAT_SYSLOG_KEEP});
 diag("fixtures: $tmp") if $ENV{XCAT_SYSLOG_KEEP};
 make_path("$tmp/bin");
 symlink(abs_path('/usr/bin/awk'), "$tmp/bin/awk") or die $!;
-sub write_file {
-    my ($path, $contents) = @_;
-    open(my $fh, '>', $path) or die "$path: $!";
-    print {$fh} $contents;
-    close($fh) or die "$path: $!";
-}
 sub read_file {
     my ($path) = @_;
     return '' unless -f $path;
-    open(my $fh, '<', $path) or die "$path: $!";
-    local $/;
-    return <$fh> // '';
+    return scalar read_binary($path);
 }
 for my $name (qw(syslog xcatlib.sh)) {
     copy("$source/xCAT/postscripts/$name", "$tmp/bin/$name") or die $!;
 }
-write_file("$tmp/bin/native-rsyslogd", '');
-write_file("$tmp/bin/systemctl", <<'SH');
+write_binary("$tmp/bin/native-rsyslogd", '');
+write_binary("$tmp/bin/systemctl", <<'SH');
 #!/bin/bash
 printf '%s\n' "$*" >> "$XCAT_SYSLOG_FIXTURE/services.log"
 [ "$XCAT_SYSLOG_FAIL" = restart ] && exit 42
@@ -45,11 +40,11 @@ if [ -s /run/rsyslog-test.pid ]; then
 fi
 exec "$XCAT_SYSLOG_BIN/native-rsyslogd" -i /run/rsyslog-test.pid -f /etc/rsyslog.conf
 SH
-write_file("$tmp/bin/logger", <<'SH');
+write_binary("$tmp/bin/logger", <<'SH');
 #!/bin/bash
 printf '%s\n' "$*" >> "$XCAT_SYSLOG_FIXTURE/logger.log"
 SH
-write_file("$tmp/bin/mktemp", <<'SH');
+write_binary("$tmp/bin/mktemp", <<'SH');
 #!/bin/sh
 printf 'allocate\n' >>"$XCAT_SYSLOG_FIXTURE/allocation-attempts"
 [ "$XCAT_SYSLOG_FAIL" != allocation ] || exit 43
@@ -57,12 +52,12 @@ path=$(/usr/bin/mktemp "$@") || exit $?
 printf '%s\n' "$path" >>"$XCAT_SYSLOG_FIXTURE/allocated"
 printf '%s\n' "$path"
 SH
-write_file("$tmp/bin/rsyslogd", <<'SH');
+write_binary("$tmp/bin/rsyslogd", <<'SH');
 #!/bin/sh
 printf '%s\n' "$*" >>"$XCAT_SYSLOG_FIXTURE/rsyslog-calls"
 exec "$XCAT_SYSLOG_BIN/native-rsyslogd" "$@"
 SH
-write_file("$tmp/bin/namespace", <<'SH');
+write_binary("$tmp/bin/namespace", <<'SH');
 #!/bin/bash
 set -eu
 mount --make-rprivate /
@@ -84,7 +79,7 @@ mount --bind "$XCAT_SYSLOG_FIXTURE/tmp" /tmp
 ip link set lo up
 exec setpriv --bounding-set=-sys_admin,-syslog -- "$XCAT_SYSLOG_BIN/run"
 SH
-write_file("$tmp/bin/run", <<'SH');
+write_binary("$tmp/bin/run", <<'SH');
 #!/bin/bash
 set -eu
 trap 'for f in /run/*pid; do [ ! -f "$f" ] || kill "$(cat "$f")" 2>/dev/null || :; done' EXIT
@@ -155,31 +150,31 @@ for my $case (@cases) {
     $admin //= ''; $failure //= '';
     my $fixture = "$tmp/" . ++$number;
     make_path(map { "$fixture/$_" } qw(dev etc/rsyslog.d etc/admin log run lib/rsyslog spool/rsyslog tmp));
-    write_file("$fixture/dev/$_", '') for qw(null zero random urandom);
+    write_binary("$fixture/dev/$_", '') for qw(null zero random urandom);
     for my $file (qw(passwd group nsswitch.conf)) {
         next unless -f "/etc/$file";
         copy("/etc/$file", "$fixture/etc/$file") or die $!;
     }
     # Some native configurations drop privileges and keep their rules in a separate file.
     if ($native_defaults) {
-        write_file("$fixture/etc/rsyslog.d/local.conf", "*.info /var/log/messages\n");
-        write_file("$fixture/log/messages", '');
+        write_binary("$fixture/etc/rsyslog.d/local.conf", "*.info /var/log/messages\n");
+        write_binary("$fixture/log/messages", '');
         my ($uid, $gid) = (getpwnam('syslog'))[2, 3];
         if (defined $uid) {
             chown($uid, $gid, map { "$fixture/$_" } qw(log log/messages lib/rsyslog spool/rsyslog)) == 4 or die $!;
         }
     }
-    write_file("$fixture/etc/os-release", 'ID="' . ($osver =~ /^rhels/ ? 'rhel' : 'openEuler') . "\"\n");
-    write_file("$fixture/etc/xCATMN", '') if $role eq 'mn';
+    write_binary("$fixture/etc/os-release", 'ID="' . ($osver =~ /^rhels/ ? 'rhel' : 'openEuler') . "\"\n");
+    write_binary("$fixture/etc/xCATMN", '') if $role eq 'mn';
     if ($admin ne '') {
-        write_file("$fixture/etc/rsyslog.d/admin.conf", "include(file=\"/etc/admin/receiver.conf\")\n");
-        write_file("$fixture/etc/admin/receiver.conf", $admin);
+        write_binary("$fixture/etc/rsyslog.d/admin.conf", "include(file=\"/etc/admin/receiver.conf\")\n");
+        write_binary("$fixture/etc/admin/receiver.conf", $admin);
     }
     if ($role eq 'cn') {
-        write_file("$fixture/etc/rsyslog.d/admin.conf", "module(load=\"imudp\")\ninput(type=\"imudp\" port=\"1515\")\n");
+        write_binary("$fixture/etc/rsyslog.d/admin.conf", "module(load=\"imudp\")\ninput(type=\"imudp\" port=\"1515\")\n");
     }
-    write_file("$fixture/etc/rsyslog.conf", $config);
-    write_file("$fixture/upstream.conf", "module(load=\"imudp\")\ninput(type=\"imudp\" port=\"1514\")\n*.* /var/log/upstream\n");
+    write_binary("$fixture/etc/rsyslog.conf", $config);
+    write_binary("$fixture/upstream.conf", "module(load=\"imudp\")\ninput(type=\"imudp\" port=\"1514\")\n*.* /var/log/upstream\n");
     local %ENV = (%ENV, PATH => "$tmp/bin:$ENV{PATH}", XCAT_SYSLOG_FIXTURE => $fixture,
         XCAT_SYSLOG_BIN => "$tmp/bin", XCAT_SYSLOG_FAIL => $failure, XCAT_SYSLOG_ROLE => $role, TMPDIR => '/tmp',
         OSVER => $osver, NTYPE => ($role =~ /^sn/ ? 'service' : 'compute'),

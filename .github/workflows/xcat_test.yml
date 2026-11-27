@@ -68,7 +68,7 @@ jobs:
             -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -ec '
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-                perl rsyslog iproute2 util-linux systemd gawk
+                perl libfile-slurper-perl rsyslog iproute2 util-linux systemd gawk
               prove -v xCAT-test/native/syslog_openeuler.t' 2>&1 | tee "$log"
           ! grep -Eq 'skipped:|Result: NOTESTS' "$log"
       - name: Run Ubuntu image fixture tests
