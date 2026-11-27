@@ -164,8 +164,9 @@ the kernel log, drops CAP_SYS_ADMIN and CAP_SYSLOG after setup, and uses a
 private PID namespace. The native rsyslog binary is bound at a fixture path
 to avoid the host service's AppArmor
 attachment; this test does not validate that service profile. CI runs it in a
-disposable Ubuntu container and rejects skips. It needs rsyslog, util-linux and
-iproute2; service activation uses a stub that starts only the test daemon.
+disposable Ubuntu container and rejects skips. It needs rsyslog, util-linux,
+iproute2 and File::Slurper (`libfile-slurper-perl` or `perl-File-Slurper`, from EPEL on EL).
+Service activation uses a stub that starts only the test daemon.
 On EL10, install `util-linux`; `util-linux-core` alone does not provide `setpriv`.
 Use the CI container on AppArmor hosts instead of the direct-root command above.
 
