@@ -36,7 +36,10 @@ reader and the command can be measured without a database.
 sub clean_line {
     my ($line) = @_;
     return '' unless defined $line;
-    $line =~ s/^\s+|#.+|\s+$//g;
+    # Remove the comment first. Trimmed in one pass with it, #.+ kept a bare '#', and the space
+    # before an inline comment stayed at the end of the value.
+    $line =~ s/#.*//s;
+    $line =~ s/^\s+|\s+$//g;
     return $line;
 }
 
