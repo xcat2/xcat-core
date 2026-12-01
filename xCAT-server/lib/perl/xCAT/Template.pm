@@ -2339,6 +2339,13 @@ sub ubuntu_subiquity_apt_config
             '      primary:',
             "      - uri: $online_mirror",
         );
+        # curtin sends the -security pocket to security.ubuntu.com unless told otherwise. A site
+        # that names its own mirror may not reach that host, and the Ubuntu mirrors carry the pocket.
+        if ($online_mirror ne xCAT::Utils->ubuntu_default_mirror($osarch || 'amd64')) {
+            push @lines, '    security:';
+            push @lines, '      - arches: [default]';
+            push @lines, "        uri: $online_mirror";
+        }
         # On 20.04/22.04 Subiquity renders the target's sources.list from the install media
         # alone, so in-target apt cannot find packages the ISO does not carry (chrony). Add the
         # online archive through `sources:` -- `sources_list:` is a curtin key Subiquity's
