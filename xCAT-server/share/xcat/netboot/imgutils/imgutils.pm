@@ -123,13 +123,14 @@ sub disable_vendor_repositories {
 # kdump.service fails without dump memory, which a stateless command line
 # reserves only with crashkernel= or, on POWER, fadump=.
 sub skip_kdump_without_dump_memory {
-    my ($rootimg_dir) = @_;
+    my ($rootimg_dir, $policy_file) = @_;
     return unless -e "$rootimg_dir/usr/lib/systemd/system/kdump.service";
-    open(my $policy, '<', $kdump_policy_file)
-      or die "Cannot read $kdump_policy_file: $!\n";
+    $policy_file //= $kdump_policy_file;
+    open(my $policy, '<', $policy_file)
+      or die "Cannot read $policy_file: $!\n";
     local $/;
     my $conditions = <$policy>;
-    close($policy) or die "Cannot read $kdump_policy_file: $!\n";
+    close($policy) or die "Cannot read $policy_file: $!\n";
     my $dropin_dir = "$rootimg_dir/etc/systemd/system/kdump.service.d";
     mkpath($dropin_dir);
     open(my $fh, '>', "$dropin_dir/xcat-dump-memory.conf")
