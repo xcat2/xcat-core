@@ -15,7 +15,8 @@ my $root = tempdir(CLEANUP => 1);
 my $utilities = shift // repo_path('xCAT-server/share/xcat/netboot/imgutils');
 my ($copy_status, $copy_output) = run_command('cp', '-R',
     $utilities, "$root/imgutils");
-is($copy_status, 0, 'copies the standalone image utility directory') or BAIL_OUT($copy_output);
+is($copy_status, 0, 'copies the standalone image utility directory')
+  or die "Cannot copy image utilities: $copy_output";
 my $asset = "$root/imgutils/xcat-dump-memory.conf";
 my $policy = "[Unit]\nConditionKernelCommandLine=|crashkernel\nConditionKernelCommandLine=|fadump\n";
 is(read_text($asset), $policy, 'the standalone copy contains the dump-memory policy');

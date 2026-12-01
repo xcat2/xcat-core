@@ -61,7 +61,7 @@ for my $directory (qw(debian imgutils)) {
 }
 for my $case (
     ['unit/imgutils_standalone.t', 'imgutils'],
-    ['unit/imgutils_kdump_delivery.t', 'imgutils'],
+    ['native/imgutils_kdump_delivery.t', 'imgutils'],
     ['native/debian_genimage_profile_assets.t', 'debian'],
 ) {
     my ($test, $directory) = @$case;
