@@ -54,7 +54,6 @@ our @EXPORT_OK = qw(
     fips_policy_artifacts fips_policy_plan sync_fips_policy
     generated_policy_plan sync_generated_policy
     netboot_policy_artifacts sync_netboot_policy
-    bmc_field_artifacts sync_bmc_fields
     package_skip_reason
 );
 
@@ -1642,12 +1641,11 @@ sub generated_policy_plan {
     my (%args) = @_;
     my $root = $args{root} // die "generated_policy_plan needs a root\n";
     my ($label, $source, $command, $paths) = @args{qw(label source command artifacts)};
-    my $name = $args{block_name} // "$label policy";
     my $policy = read_binary("$root/$source");
-    die "$name is empty\n" unless length $policy;
-    die "$name must end with a newline\n" unless $policy =~ /\n\z/;
-    my $begin = "# BEGIN generated $name: $command --write\n";
-    my $end   = "# END generated $name\n";
+    die "$label policy is empty\n" unless length $policy;
+    die "$label policy must end with a newline\n" unless $policy =~ /\n\z/;
+    my $begin = "# BEGIN generated $label policy: $command --write\n";
+    my $end   = "# END generated $label policy\n";
     my $block = $begin . $policy . $end;
 
     my @artifacts;
@@ -1657,7 +1655,7 @@ sub generated_policy_plan {
         my $current = read_binary($path);
         my $rendered = $current;
         my $count = $rendered =~ s/\Q$begin\E.*?\Q$end\E/$block/sg;
-        die "$relative must contain one $name block\n"
+        die "$relative must contain one $label policy block\n"
             unless $count == 1
                 && (() = $current =~ /\Q$begin\E/g) == 1
                 && (() = $current =~ /\Q$end\E/g) == 1;
@@ -1706,43 +1704,6 @@ sub sync_fips_policy {
     return sync_generated_policy(%args, _fips_policy_options());
 }
 
-#-------------------------------------------------------------------------------
-
-=head3 bmc_field_artifacts
-
-    Descriptions: Return the standalone scripts that carry the BMC field readers,
-                  relative to the repository root, in generation order.
-
-=cut
-
-#-------------------------------------------------------------------------------
-sub bmc_field_artifacts {
-    return ('xCAT-genesis-scripts/usr/bin/bmcsetup', 'xCAT/postscripts/bmcsetup');
-}
-
-#-------------------------------------------------------------------------------
-
-=head3 sync_bmc_fields
-
-    Descriptions: Check or regenerate the embedded BMC field readers.
-
-    Arguments: root - repository root; mode - 'check' (default) or 'write'.
-
-    Returns: mode, stale, written and messages, as for sync_fips_policy.
-             Invalid inputs die before writing either script. Check mode
-             reports stale artifacts without changing them.
-
-=cut
-
-#-------------------------------------------------------------------------------
-sub sync_bmc_fields {
-    my (%args) = @_;
-    die "sync_bmc_fields needs a root\n" unless defined $args{root};
-    return sync_generated_policy(%args, block_name => 'BMC fields',
-        source => 'build-utils/bmc-fields.sh', command => 'build-utils/sync-bmc-fields',
-        artifacts => [bmc_field_artifacts()]);
-}
-
 =head3 sync_generated_policy
 
 Check or regenerate marked policy blocks. Accepts generated_policy_plan arguments
@@ -1753,8 +1714,8 @@ and mode (check or write). Returns mode, stale, written and messages.
 sub sync_generated_policy {
     my (%args) = @_;
     my $mode = $args{mode} // 'check';
-    my $name = $args{block_name} // "$args{label} policy";
-    die "$name mode must be check or write, not '$mode'\n"
+    my $label = $args{label};
+    die "$label policy mode must be check or write, not '$mode'\n"
         unless $mode eq 'check' || $mode eq 'write';
     my $plan = generated_policy_plan(%args);
     my (@stale, @written, @messages);
