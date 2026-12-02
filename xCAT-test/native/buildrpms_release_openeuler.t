@@ -20,7 +20,8 @@ plan skip_all => 'requires unprivileged Linux RPM tooling'
 plan skip_all => 'requires user and mount namespaces'
     if system('unshare', '--user', '--map-root-user', '--mount', '/bin/true');
 my $python = abs_path('/usr/bin/python3');
-BAIL_OUT('release package tests require an executable Python 3') unless defined($python) && -x $python;
+plan skip_all => 'release package tests require an executable Python 3'
+    unless defined($python) && -x $python;
 my $wrapper = "$FindBin::Bin/fixtures/buildrpms-namespace.sh";
 
 my $root = tempdir(CLEANUP => !$ENV{XCAT_RELEASE_TEST_KEEP});
