@@ -219,9 +219,6 @@ sub with_prepared_tree {
             my $src = "$ROOT/xCAT-genesis-scripts/usr/bin/$f";
             next unless -f $src;
             my $dst = "$dir/postscripts/$f";
-            # Both are TRACKED files. Claiming them backs the originals up and puts
-            # them back; treating them as created would delete them from the
-            # checkout, which is what happened before.
             $claim->("postscripts/$f");
             my $text = read_text($src);
             $text =~ s/xcat\.genesis\.\Q$f\E/$f/g;

@@ -24,6 +24,7 @@ Source9: xcat-apache-pretrans.lua
 
 Source7: xcat.conf.apach24
 Source10: xcat-upgrade-functions.sh
+Source11: bmcsetup
 
 Provides: xCAT = %{version}
 Conflicts: xCATsn
@@ -246,6 +247,7 @@ tar -xf postscripts.tar
 rm postscripts.tar
 %endif
 
+sed 's/xcat\.genesis\.bmcsetup/bmcsetup/g' %{SOURCE11} > $RPM_BUILD_ROOT/install/postscripts/bmcsetup
 chmod 755 $RPM_BUILD_ROOT/install/postscripts/*
 
 rm LICENSE.html

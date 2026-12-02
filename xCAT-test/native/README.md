@@ -50,6 +50,13 @@ packages, execute target-architecture binaries or prove that the generated image
 
 ## Other native tests
 
+`bmcsetup_package_payload.bats` builds real packages and runs the BMC command
+cases on the delivered postscript. On Debian and Ubuntu, it also rebuilds an
+exported source package without the Genesis source tree. Run it as an ordinary
+user with Bats, Bubblewrap, package build tools and the Perl package-test
+dependencies. It replaces hardware commands and does not contact a BMC.
+Use the [Genesis sandbox prerequisites](../bats/README.md#genesis-sandbox-prerequisites).
+
 `debian_genimage_profile_assets.t` runs the Debian genimage command in an
 isolated filesystem. It checks custom and shipped package lists,
 extra-package lists and postinstall scripts. Package tools and postinstall

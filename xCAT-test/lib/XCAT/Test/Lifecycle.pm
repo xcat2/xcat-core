@@ -32,6 +32,11 @@ sub build_deb {
     my $work = tempdir(CLEANUP => 1);
     checked('tar', '-cf', "$work/source.tar", '-C', $source, $package);
     checked('tar', '-xpf', "$work/source.tar", '-C', $work);
+    if ($package eq 'xCAT' && -f "$source/xCAT-genesis-scripts/usr/bin/bmcsetup") {
+        make_path("$work/xCAT-genesis-scripts/usr/bin");
+        copy("$source/xCAT-genesis-scripts/usr/bin/bmcsetup", "$work/xCAT-genesis-scripts/usr/bin/bmcsetup")
+            or die "copy bmcsetup: $!";
+    }
     if ($package eq 'xCAT-genesis-scripts') {
         my $arch = checked('dpkg-architecture', '-qDEB_HOST_ARCH');
         chomp $arch;
