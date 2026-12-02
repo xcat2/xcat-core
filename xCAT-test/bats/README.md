@@ -82,9 +82,9 @@ environment provides these dependencies.
 Missing prerequisites fail on Linux; non-Linux hosts report a skip.
 The temporary filesystem must allow executable files.
 
-`genesis_bmcsetup_users.bats` accepts `XCAT_TEST_BMCSETUP` to test another complete
-script, including an extracted package payload. The IPv6 suite always uses the
-Genesis implementation, regardless of that variable.
+`genesis_bmcsetup_users.bats` and `genesis_bmcsetup_ipv6.bats` accept
+`XCAT_TEST_BMCSETUP` to test another complete script, including an extracted
+package payload.
 
 The BMC cases check LAN values, device and channel selection, write retries,
 configuration defaults, user selection, and vendor port commands. They assert

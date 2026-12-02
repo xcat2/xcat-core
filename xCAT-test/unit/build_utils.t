@@ -256,10 +256,7 @@ is( sh_quote(undef), q{''}, 'undef quotes to the empty string' );
 }
 
 # ------------------------------------------------- putting a file back as it was --
-# The build rewrites tracked files and restores them afterwards. A restore that
-# loses the mode is invisible in a content diff and strips the exec bit off shipped
-# scripts -- xCAT/postscripts/{bmcsetup,getipmi} are executable and are rewritten
-# during the xCAT build.
+# Restoring tracked scripts such as xCAT/postscripts/getipmi must preserve their executable bit.
 {
     my $dir = tempdir( CLEANUP => 1 );
     my $script = "$dir/postscript";

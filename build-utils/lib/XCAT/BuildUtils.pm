@@ -256,10 +256,7 @@ sub default_dists { return @DEFAULT_DISTS; }
 # amd64 artifacts that the ppc64el run's dpkg-genchanges still needs.
 # backup_file / restore_file: put a file back exactly as it was.
 #
-# File::Copy::copy does NOT carry permissions, so a naive backup-and-restore returns
-# an executable with its exec bit stripped -- the content compares equal and only
-# `git diff` notices the mode change. xCAT/postscripts/{bmcsetup,getipmi} are shipped
-# executable and are rewritten during the xCAT build, so this is not hypothetical.
+# File::Copy::copy does not preserve the executable mode required by xCAT/postscripts/getipmi.
 # git_revision: the commit the packages are built from.
 #
 # This is not cosmetic. perl-xCAT/debian/rules and perl-xCAT.spec both pass it to
