@@ -4,7 +4,7 @@ load 'helpers/bmc_sandbox'
 
 setup()
 {
-    setup_bmc_fixture
+    setup_bmc_fixture "${XCAT_TEST_BMCSETUP:-}"
 }
 
 ipv6_config()

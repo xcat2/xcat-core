@@ -45,13 +45,10 @@ for my $repo (qw(xcat-core xcat-dep xcat-dep-common)) {
 }
 command($root, 'cp', '-a', repo_path('build-utils'), "$root/work/build-utils");
 for my $relative (qw(buildrpms.pl
-    xCAT-genesis-scripts/usr/lib/xcat/fips.sh xCAT/postscripts/xcatlib.sh
-    xCAT-genesis-scripts/usr/bin/bmcsetup)) {
+    xCAT-genesis-scripts/usr/lib/xcat/fips.sh xCAT/postscripts/xcatlib.sh)) {
     make_path(dirname("$root/work/$relative"));
     copy(repo_path($relative), "$root/work/$relative") or die "copy $relative: $!";
 }
-copy(repo_path('xCAT-genesis-scripts/usr/bin/bmcsetup'), "$root/work/xCAT/postscripts/bmcsetup")
-    or die "copy bmcsetup: $!";
 write_text("$root/work/Version", "9.9.9\n");
 write_text("$root/work/Gitepoch", "1600000000\n");
 write_text("$root/work/Gitinfo", ('a' x 40) . "\n");
