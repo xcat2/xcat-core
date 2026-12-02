@@ -88,6 +88,14 @@ jobs:
       - name: Exercise release repositories
         if: ${{ !cancelled() && steps.package-deps.outcome == 'success' }}
         run: prove xCAT-test/native/release_repository.t
+      - name: Exercise release and probe source archives
+        if: ${{ !cancelled() && steps.package-deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          log=$(mktemp)
+          trap 'rm -f -- "$log"' EXIT
+          prove -v xCAT-test/native/buildrpms_release_openeuler.t xCAT-test/native/probe_archive_cleanup.t | tee "$log"
+          ! grep -qi skipped "$log"
       - name: Check parsed package relations
         if: ${{ !cancelled() && steps.package-deps.outcome == 'success' }}
         run: prove xCAT-test/native/package_relations.t
