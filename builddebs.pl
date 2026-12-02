@@ -118,11 +118,6 @@ if (grep { $_ eq 'xCAT' || $_ eq 'xCAT-genesis-scripts' } $opts{packages}->@*) {
         warn "$_\n" for @{$fips->{messages}};
         die "FATAL: generated FIPS policy is not current\n";
     }
-    my $bmc = XCAT::BuildUtils::sync_bmc_fields(root => $FindBin::Bin, mode => 'check');
-    if (@{$bmc->{stale}}) {
-        warn "$_\n" for @{$bmc->{messages}};
-        die "FATAL: generated BMC fields are not current\n";
-    }
 }
 
 my $ROOT    = abs_path($FindBin::Bin);
@@ -224,9 +219,6 @@ sub with_prepared_tree {
             my $src = "$ROOT/xCAT-genesis-scripts/usr/bin/$f";
             next unless -f $src;
             my $dst = "$dir/postscripts/$f";
-            # Both are TRACKED files. Claiming them backs the originals up and puts
-            # them back; treating them as created would delete them from the
-            # checkout, which is what happened before.
             $claim->("postscripts/$f");
             my $text = read_text($src);
             $text =~ s/xcat\.genesis\.\Q$f\E/$f/g;

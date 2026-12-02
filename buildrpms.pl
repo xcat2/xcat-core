@@ -387,7 +387,9 @@ sub buildsources {
     if ($pkg eq "xCAT") {
         cp 'xCAT/xcat-upgrade-functions.sh', "$SOURCES/xcat-upgrade-functions.sh"
             or die "FATAL: unable to stage upgrade functions: $!\n";
-        my @files = ("bmcsetup", "getipmi");
+        cp 'xCAT-genesis-scripts/usr/bin/bmcsetup', "$SOURCES/bmcsetup"
+            or die "FATAL: unable to stage bmcsetup: $!\n";
+        my @files = ("getipmi");
         for my $f (@files) {
             cp "xCAT-genesis-scripts/usr/bin/$f", "$pkg/postscripts/$f";
             sed { s/xcat.genesis.$f/$f/ } "${pkg}/postscripts/$f";
@@ -990,11 +992,6 @@ sub main {
         if (@{$fips->{stale}}) {
             warn "$_\n" for @{$fips->{messages}};
             die "FATAL: generated FIPS policy is not current\n";
-        }
-        my $bmc = XCAT::BuildUtils::sync_bmc_fields(root => $Bin, mode => 'check');
-        if (@{$bmc->{stale}}) {
-            warn "$_\n" for @{$bmc->{messages}};
-            die "FATAL: generated BMC fields are not current\n";
         }
     }
 
