@@ -32,6 +32,8 @@ sub build {
         stage_xcatsn_templates(repo_path('.'), "$top/SOURCES", 0);
         XCAT::Test::Lifecycle::checked('tar', '-czf', "$top/SOURCES/etc.tar.gz", '-C', repo_path('xCAT'), 'etc');
         if ($package eq 'xCAT') {
+            copy(repo_path('xCAT-genesis-scripts/usr/bin/bmcsetup'), "$top/SOURCES/bmcsetup")
+                or croak "copy bmcsetup: $!";
             XCAT::Test::Lifecycle::checked('tar', '--exclude', 'upflag', '-czf', "$top/SOURCES/postscripts.tar.gz",
                 '-C', repo_path('xCAT'), 'postscripts', 'LICENSE.html');
             for my $source (qw(prescripts winpostscripts)) {
