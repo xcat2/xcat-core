@@ -88,6 +88,12 @@ xcat_target_uses_systemd()
     return 1
 }
 
+xcat_is_live_root()
+{
+    [ -f /proc/cmdline ] &&
+    [ "$(stat -c '%d:%i' /)" = "$(stat -c '%d:%i' /proc/1/root/. 2>/dev/null)" ]
+}
+
 clear_xcatd_pending_state()
 {
     rm -f "$xcatd_state_dir/pending-xcatd" \
