@@ -4,7 +4,8 @@ load 'helpers/genesis_sandbox'
 
 setup_bmc_fixture()
 {
-    setup_genesis_sandbox bmcsetup "${1:-}"
+    setup_genesis_sandbox bmcsetup "${1:-}" || return
+    genesis_command=(/run/script)
     cat >"$fixture/bin/ipmitool" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>/run/fixture/calls

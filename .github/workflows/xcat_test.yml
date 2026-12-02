@@ -28,6 +28,9 @@ jobs:
       - name: Test netboot policy build guards
         if: ${{ !cancelled() }}
         run: prove -v xCAT-test/native/netboot_policy_build_guard.t
+      - name: Test BMC postscript packages
+        if: ${{ !cancelled() }}
+        run: bats xCAT-test/native/bmcsetup_package_payload.bats
 
       - name: Install image test dependencies
         if: ${{ !cancelled() }}
@@ -174,6 +177,9 @@ jobs:
       - name: Test FIPS package artifacts
         if: ${{ !cancelled() }}
         run: su -s /bin/sh nobody -c 'prove -v xCAT-test/native/fips_package_payload.t'
+      - name: Test BMC postscript packages
+        if: ${{ !cancelled() }}
+        run: su -s /bin/sh nobody -c 'bats xCAT-test/native/bmcsetup_package_payload.bats'
       - name: Test netboot postinstall profiles
         if: ${{ !cancelled() }}
         run: su -s /bin/sh nobody -c 'prove -v xCAT-test/native/netboot_profile_postinstall.t'
