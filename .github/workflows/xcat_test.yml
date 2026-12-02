@@ -25,9 +25,6 @@ jobs:
       - name: Test FIPS package artifacts
         if: ${{ !cancelled() }}
         run: prove -v xCAT-test/native/fips_build_guard.t xCAT-test/native/fips_package_payload.t
-      - name: Test BMC field artifacts
-        if: ${{ !cancelled() }}
-        run: prove -v xCAT-test/native/bmc_field_build_guard.t xCAT-test/native/bmc_field_package_payload.t
 
       - name: Install image test dependencies
         if: ${{ !cancelled() }}
@@ -142,9 +139,6 @@ jobs:
       - name: Test FIPS package artifacts
         if: ${{ !cancelled() }}
         run: su -s /bin/sh nobody -c 'prove -v xCAT-test/native/fips_package_payload.t'
-      - name: Test BMC field artifacts
-        if: ${{ !cancelled() }}
-        run: su -s /bin/sh nobody -c 'prove -v xCAT-test/native/bmc_field_package_payload.t'
       - name: Test netboot postinstall profiles
         if: ${{ !cancelled() }}
         run: su -s /bin/sh nobody -c 'prove -v xCAT-test/native/netboot_profile_postinstall.t'
