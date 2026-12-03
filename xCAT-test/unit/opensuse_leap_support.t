@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use File::Path qw(make_path);
+use File::Slurper qw(write_text);
 use File::Temp qw(tempdir);
 use FindBin;
 use Cwd qw(realpath);
@@ -25,17 +27,6 @@ sub dispatch_matches {
     my (undef, $cols) = split(/:/, $spec);
     my (undef, $pattern) = split(/=/, $cols, 2);
     return ($os =~ /$pattern/) ? 1 : 0;
-}
-
-sub write_media_file {
-    my ($dir, $name, $text) = @_;
-    my $path = "$dir/$name";
-    my $parent = $path;
-    $parent =~ s{/[^/]+$}{};
-    mkdir $parent unless -d $parent;
-    open(my $fh, '>', $path) or die "Cannot write $path: $!";
-    print {$fh} $text;
-    close($fh);
 }
 
 my $leap_compute_template_path = "$FindBin::Bin/../../xCAT-server/share/xcat/install/sles/compute.leap15.tmpl";
@@ -240,9 +231,10 @@ is(
 # media.1/media names no product. The files below are copied from
 # openSUSE-Leap-42.3-DVD-x86_64.iso.
 my $leap42_dvd = tempdir(CLEANUP => 1);
-write_media_file($leap42_dvd, 'media.1/media', "openSUSE\n20170719164308\n1\n");
-write_media_file($leap42_dvd, 'media.1/products', "/ openSUSE-Leap 42.3-0\n");
-write_media_file($leap42_dvd, 'content', <<'EOF');
+make_path("$leap42_dvd/media.1");
+write_text("$leap42_dvd/media.1/media", "openSUSE\n20170719164308\n1\n");
+write_text("$leap42_dvd/media.1/products", "/ openSUSE-Leap 42.3-0\n");
+write_text("$leap42_dvd/content", <<'EOF');
 CONTENTSTYLE  11
 DATADIR       suse
 DESCRDIR      suse/setup/descr
@@ -257,8 +249,9 @@ is($leap42_dist, 'leap42.3', 'detects the openSUSE Leap 42.3 distname from the D
 is($leap42_arch, 'x86_64', 'detects the openSUSE Leap 42.3 arch from the DVD content file');
 
 my $sle12_dvd = tempdir(CLEANUP => 1);
-write_media_file($sle12_dvd, 'media.1/products', "/ SLES12-SP3 12.3-0\n");
-write_media_file($sle12_dvd, 'content', <<'EOF');
+make_path("$sle12_dvd/media.1");
+write_text("$sle12_dvd/media.1/products", "/ SLES12-SP3 12.3-0\n");
+write_text("$sle12_dvd/content", <<'EOF');
 CONTENTSTYLE  11
 DEFAULTBASE   x86_64
 DISTRO        cpe:/o:suse:sles:12:sp3,SUSE Linux Enterprise Server 12 SP3
