@@ -8,7 +8,7 @@
     "password": "#CRYPT:passwd:key=system,username=root:password#",
     "hashedPassword": true
   },
-  "bootloader": { "extraKernelParams": "#XCATVAR:PERSKCMDLINE#" },
+  "bootloader": { "extraKernelParams": #XCATVAR_JSON:PERSKCMDLINE# },
   "software": {
     "patterns": [ #INCLUDE_DEFAULT_PTRNLIST_JSON# ],
     "packages": [ #INCLUDE_DEFAULT_PKGLIST_JSON# ]

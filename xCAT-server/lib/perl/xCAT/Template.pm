@@ -21,6 +21,7 @@ use xCAT::PasswordUtils;
 use xCAT::MsgUtils;
 use xCAT::SELinux;
 use XML::Simple;
+use JSON ();
 
 BEGIN
 {
@@ -512,6 +513,7 @@ sub subvars {
         $inc =~ s/#TABLE:([^:]+):([^:]+):([^#]+)#/tabdb($1,$2,$3)/eg;
         $inc =~ s/#TABLEBLANKOKAY:([^:]+):([^:]+):([^#]+)#/tabdb($1,$2,$3,'1')/eg;
         $inc =~ s/#INCLUDE_NOP:([^#^\n]+)#/includefile($1,1,0)/eg;
+        $inc =~ s/#XCATVAR_JSON:([^#]+)#/json_string(envvar($1))/eg;
         $inc =~ s/#XCATVAR:([^#]+)#/envvar($1)/eg;
         $inc =~ s/#ENV:([^#]+)#/envvar($1)/eg;
         $inc =~ s/#UBUNTU_SUBIQUITY_APT_CONFIG#/ubuntu_subiquity_apt_config($media_dir, $namedargs{osarch}, $installer_pkgdirs)/eg;
@@ -2267,9 +2269,24 @@ sub agama_json_items
             }
         }
     }
-    return join(', ', map { (my $n = $_) =~ s/(["\\])/\\$1/g; "\"$n\"" } @names);
+    return join(', ', map { json_string($_) } @names);
 }
 
+#-------------------------------------------------------
+
+=head3 json_string
+
+    Descriptions: A value as a JSON string, for a template that is read as JSON.
+    Arguments: the value; undef gives the empty string
+    Returns: the JSON string, with its quotes
+=cut
+
+#-------------------------------------------------------
+sub json_string
+{
+    my ($value) = @_;
+    return JSON->new->allow_nonref->encode($value // '');
+}
 
 # ubuntu_autoinstall_packages: the packages of the pkglist records (whole lines, as
 # get_pkglist_records returns them) that a Subiquity autoinstall can install through its packages
