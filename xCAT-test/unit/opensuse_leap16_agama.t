@@ -90,6 +90,8 @@ for my $entry (
     [ 'nodetype', { os => 'leap16.0', arch => 'x86_64', provmethod => 'install' } ],
     [ 'noderes',  { xcatmaster => '192.0.2.1', nfsserver => '192.0.2.1', installnic => 'mac' } ],
     [ 'mac',      { mac => '52:54:00:12:34:56' } ],
+    # A kernel argument may quote its value. The profile carries it inside a JSON string.
+    [ 'bootparams', { addkcmdline => 'R::console=ttyS0,115200 R::acpi_osi="Linux" quiet' } ],
 ) {
     my ($name, $values) = @$entry;
     my $tab = xCAT::Table->new($name, -create => 1);
@@ -118,6 +120,8 @@ is($profile->{product}{id}, 'openSUSE_Leap', 'the profile selects the Leap produ
 ok(!exists $profile->{localization}{timezone}, 'the profile leaves the time zone to the post script');
 ok($profile->{root}{hashedPassword}, 'the root password is a hash');
 like($profile->{root}{password} // '', qr/^\$\d\$/, '... crypted from the passwd table');
+like($profile->{bootloader}{extraKernelParams} // '', qr/^console=ttyS0,115200 acpi_osi="Linux"\s*$/,
+    'the installed system keeps the persistent kernel arguments, quotes included');
 is_deeply($profile->{software}{packages}, [qw(openssh wget chrony)], 'the pkglist packages are installed');
 is_deeply($profile->{software}{patterns}, ['enhanced_base'], 'the pkglist patterns are installed');
 my ($pre)  = @{ $profile->{scripts}{pre}  || [] };
