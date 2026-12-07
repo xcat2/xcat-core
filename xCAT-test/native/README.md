@@ -17,6 +17,11 @@ It can run as root or an ordinary user with user namespaces enabled. This case
 checks service policy and ordering; it does not boot or reinstall an OS.
 The client steps cannot access the source tree or the server postscripts directory.
 
+`image_fixture_contract.t` checks the shared image fixture's file contents,
+mount isolation and caller-specific results. UbuntuImage returns raw wait
+status and merged output; ImageSandbox returns a decoded status and separate
+output streams. CI runs this case and `postinstall_bootstrap.t` explicitly.
+
 ## Ubuntu media and image fixtures
 
 The pull-request workflow runs these four tests explicitly:
@@ -115,6 +120,26 @@ External package downloads, service management, disk mounts and initrd creation
 use command fixtures. These cases do not boot an image or qualify hardware.
 The Perl image caller tests fail if run as root.
 
+The image signature case also needs DNF, RPM build/sign tools, createrepo_c
+and GnuPG. CI runs it explicitly as an ordinary user:
+
+```
+prove xCAT-test/native/rh_genimage_gpgcheck.t
+```
+
+It runs the unchanged RPM genimage script against local repositories containing
+unsigned packages and packages signed by trusted or untrusted ephemeral keys.
+Each case has a private RPM trust database, installroot and cache. The namespace
+maps the test user to root for DNF. Mount commands are fixtures.
+An `rpm` wrapper selects the private trust database. The test does not check
+discovery of the management node's default RPM key store.
+
+The test checks real transaction results and installed payloads. The DNF observer
+stops the builder before kernel and initramfs construction. URL-only and mixed
+repository cases inspect generated configuration at the extra-package boundary;
+they do not contact those URLs. This case does not build or boot a complete image.
+The test removes its signing agent when it exits.
+
 The default BATS suite also runs `networkmanager_postscript.bats`. It renders
 installation postscripts and checks their network configuration in isolation.
 See `xCAT-test/bats/README.md` for its prerequisites.
@@ -130,6 +155,20 @@ sudo prove xCAT-test/native/ip_forwarding.t \
       xCAT-test/native/remoteshell_hostkeys_openeuler.t \
       xCAT-test/native/syslog_openeuler*.t
 ```
+
+The syslog receiver case runs the whole postscript with the native rsyslog
+parser and real TCP/UDP messages in a private network namespace. It checks
+temporary-file cleanup after success and parser failure, and injects an
+allocation failure at the `mktemp` command boundary. It isolates `/dev`, masks
+the kernel log, drops CAP_SYS_ADMIN and CAP_SYSLOG after setup, and uses a
+private PID namespace. The native rsyslog binary is bound at a fixture path
+to avoid the host service's AppArmor
+attachment; this test does not validate that service profile. CI runs it in a
+disposable Ubuntu container and rejects skips. It needs rsyslog, util-linux,
+iproute2 and File::Slurper (`libfile-slurper-perl` or `perl-File-Slurper`, from EPEL on EL).
+Service activation uses a stub that starts only the test daemon.
+On EL10, install `util-linux`; `util-linux-core` alone does not provide `setpriv`.
+Use the CI container on AppArmor hosts instead of the direct-root command above.
 
 The mock result directory case needs the mock Python library, and root for its
 ownership checks. The staged sources case needs root to read the sources as uid
@@ -442,13 +481,27 @@ prove xCAT-test/native/install_profile_riscv64.t \
       xCAT-test/native/netboot_profile_postinstall.t \
       xCAT-test/native/builddebs_riscv64.t \
       xCAT-test/native/ubuntu_subiquity_template.t \
-      xCAT-test/native/ubuntu_subiquity_install_disk.t
+      xCAT-test/native/ubuntu_subiquity_install_disk.t \
+      xCAT-test/native/openeuler_pre_partition.t
 ```
 
 The renderers need the system Perl with the xCAT dependencies, XML::Simple,
 DBD::SQLite, Capture::Tiny, and File::Slurper. The sandbox clears the environment
 and does not mount perlbrew or local::lib directories. The Subiquity cases also
-need /usr/bin/python3 with PyYAML; on EL8, install python36 for that path.
+need /usr/bin/python3 with PyYAML. On EL8, install python39 and python39-pyyaml,
+then select /usr/bin/python3.9 through the python3 alternatives group.
+The install-disk case runs the complete rendered pre-install scripts. It needs
+netcat at `/usr/bin/nc` (`netcat-openbsd` on Ubuntu) as a mount point for its
+network boundary stub. Service management, logging and the install monitor
+use stubs; partition selection and storage-layout validation run unchanged.
+The openEuler partition case runs the rendered Kickstart `%pre` block without
+rewriting paths. It supplies private firmware and partition tables, with
+command fixtures for disks, LVM and logging. Tool discovery uses native find
+over a private directory; the fallback case rejects calls to awk. It covers
+BIOS, UEFI and POWER layouts and administrator overrides for openEuler and
+the shared EL8 script.
+These architecture cases simulate firmware and disk discovery; they do not
+boot hardware or write a partition table.
 The Debian case needs debhelper, devscripts, fakeroot, and reprepro, and skips
 on non-Debian hosts. Each case creates its own temporary files and database.
 The temporary directory must allow execution; set TMPDIR if /tmp is noexec.

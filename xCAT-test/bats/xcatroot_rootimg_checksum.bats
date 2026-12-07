@@ -162,16 +162,27 @@ run_xcatroot()
     local script="$1" shell="$2"
     shift 2
     local sandbox=("$bwrap" --unshare-all --die-with-parent --new-session
-        --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/sbin /sbin
+        --ro-bind /usr /usr --ro-bind /etc /etc
         --dir /lib --proc /proc --dev /dev --tmpfs /tmp --dir /sysroot
         --bind "$FX" /fx --ro-bind "$FX/lib/dracut-lib.sh" /lib/dracut-lib.sh
         --ro-bind "$(repo_path "$script")" /xcatroot --chdir /
         --setenv PATH /fx/bin:/usr/bin:/bin --setenv imgurl "$URL" --setenv XCAT 192.0.2.1:3001
         --setenv rootimgchecksum "${CMDLINE#rootimgchecksum=}" --setenv XCAT_UFTP_POLL 60 "$@")
-    [ ! -e /usr/lib64 ] || sandbox+=(--symlink usr/lib64 /lib64)
+    local directory
+    for directory in bin sbin; do
+        if [ -L "/$directory" ]; then
+            sandbox+=(--symlink "usr/$directory" "/$directory")
+        else
+            sandbox+=(--ro-bind "/$directory" "/$directory")
+        fi
+    done
+    [ ! -e /lib64 ] || sandbox+=(--ro-bind /lib64 /lib64)
     for multiarch in /usr/lib/*-linux-gnu; do
         [ ! -d "$multiarch" ] || sandbox+=(--ro-bind "$multiarch" "/lib/${multiarch##*/}")
     done
+    local checksum_helper
+    checksum_helper=$(repo_path xCAT-server/share/xcat/netboot/imgutils/xcat-rootimg-checksum.sh)
+    [ ! -f "$checksum_helper" ] || [ -n "$NO_CHECKSUM_HELPER" ] || sandbox+=(--ro-bind "$checksum_helper" /lib/xcat-rootimg-checksum.sh)
     # genimage puts the helper in every initial ramdisk that can receive the root image over UFTP.
     [ -n "$NO_UFTP_HELPER" ] || sandbox+=(--ro-bind "$(repo_path xCAT-server/share/xcat/netboot/imgutils/xcat-rootimg-fetch.sh)" /lib/xcat-rootimg-fetch.sh)
     echo "imgurl=$URL XCAT=192.0.2.1:3001 nonodestatus $CMDLINE $UFTP $KERNEL_ARGS" >"$FX/cmdline"
@@ -182,6 +193,7 @@ run_xcatroot()
     timeout 60 "${sandbox[@]}" /bin/bash -c "
         [ ! -e /fx/stale ] || cp /fx/stale /rootimg.cpio.gz
         $shell /xcatroot eth0 xcat /sysroot </dev/null >/fx/console 2>&1
+        echo \$? >/fx/xcatroot.status
         cat /sysroot/etc/marker >/fx/extracted 2>/dev/null
         cp -P /sysroot/etc/resolv.conf /fx/newroot-resolv.conf 2>/dev/null
         cp -P /sysroot/etc/hostname /fx/newroot-hostname 2>/dev/null
@@ -205,6 +217,40 @@ check_each_script()
 
 @test 'an image that matches its published checksum is extracted' {
     check_each_script 'packed image' "$URL.sha256 $URL $URL.sha256 " 0 ''
+}
+
+@test 'a missing checksum helper stops xcatroot before an image is downloaded or extracted' {
+    NO_CHECKSUM_HELPER=1
+    while read -r script shell; do
+        run_xcatroot "$script" "$shell"
+        [ "$(cat "$FX/xcatroot.status")" -ne 0 ]
+        [ ! -e "$FX/downloads" ]
+        [ ! -s "$FX/extracted" ]
+        grep -q 'xcat-rootimg-checksum.sh' "$FX/console"
+    done <<<"$ALL_SCRIPTS"
+}
+
+@test 'checksum-only boots do not require the UFTP helper' {
+    NO_UFTP_HELPER=1
+    check_each_script 'packed image' "$URL.sha256 $URL $URL.sha256 " 0 ''
+}
+
+@test 'curl checksum failures retain the HTTP status in the diagnostic' {
+    SCRIPTS='xCAT-server/share/xcat/netboot/rh/dracut_047/xcatroot bash
+xCAT-server/share/xcat/netboot/rh/dracut_105/stateless/xcatroot bash'
+    CHECKSUM_PLAN='503 503' MAXWAITS=1
+    check_each_script '' "$URL.sha256 $URL $URL.sha256 " 1 'cannot download .*sha256 (HTTP 503)'
+}
+
+@test 'wget checksum failures retain the diagnostic without an HTTP status suffix' {
+    CHECKSUM_PLAN='503 503' MAXWAITS=1
+    while read -r script shell; do
+        case "$script" in */dracut_047/*|*/dracut_105/*) continue ;; esac
+        run_xcatroot "$script" "$shell"
+        case "$script" in */ubuntu/*) log="$FX/console" ;; *) log="$FX/logger" ;; esac
+        grep -Fq "cannot download $URL.sha256, retrying..." "$log"
+        [ ! -s "$FX/extracted" ]
+    done <<<"$ALL_SCRIPTS"
 }
 
 @test 'an image that matches a later line of the checksum file is extracted, as while packimage replaces it' {
@@ -312,12 +358,59 @@ check_each_script()
     check_each_script 'packed image' "$URL " 0 'Cannot receive .*rootimg.cpio.gz over UFTP'
 }
 
-@test 'the EL10 initial ramdisk copies no dhclient lease and writes no ifcfg file' {
-    SCRIPTS='xCAT-server/share/xcat/netboot/rh/dracut_105/stateless/xcatroot bash'
+# Leave the legacy input and output paths usable, so a silent copy would succeed.
+check_el10_handoff()
+{
+    local script=$1 image=${2:-rootimg.cpio.gz}
+    local initrd_etc=(--tmpfs /etc --ro-bind "$FX/resolv.conf" /etc/resolv.conf)
+    [ ! -d /etc/alternatives ] || initrd_etc+=(--ro-bind /etc/alternatives /etc/alternatives)
+    mkdir -p "$FX/tree/etc/sysconfig/network-scripts" "$FX/tree/var/lib/dhclient" \
+        "$FX/tree/.statelite" "$FX/tree/etc/init.d" "$FX/initrd-tmp" "$FX/hooks/initqueue" "$FX/newroot"
+    printf 'existing lease\n' >"$FX/tree/var/lib/dhclient/dhclient-eth1.leases"
+    printf 'existing configuration\n' >"$FX/tree/etc/sysconfig/network-scripts/ifcfg-eth1"
+    printf 'lease for eth0\n' >"$FX/initrd-tmp/dhclient.eth0.lease"
+    printf 'nameserver 192.0.2.53\n' >"$FX/resolv.conf"
+    for tool in localdisk statelite; do
+        printf '#!/bin/sh\nprintf "%%s\\n" %s >>/fx/init-scripts\n' "$tool" >"$FX/tree/etc/init.d/$tool"
+        chmod +x "$FX/tree/etc/init.d/$tool"
+    done
+    printf '#!/bin/sh\nexit 0\n' >"$FX/bin/modprobe"
+    chmod +x "$FX/bin/modprobe"
+    (cd "$FX/tree" && find . | cpio -H newc -o 2>/dev/null | gzip -c) >"$FX/served/$image"
+    (cd "$FX/served" && sha256sum "$image" >"$image.sha256")
+    URL="http://192.0.2.1:80//install/netboot/img/$image"
+    case "$script" in *xcat-prepivot.sh) cp -a "$FX/tree/." "$FX/newroot/" ;; esac
     KERNEL_ARGS='ifname=eth0:52:54:00:12:34:56'
-    check_each_script 'packed image' "$URL.sha256 $URL $URL.sha256 " 0 ''
-    run grep -E 'dhclient|network-scripts' "$FX/console"
-    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    run_xcatroot "$script" bash \
+        --bind "$FX/newroot" /sysroot --bind "$FX/initrd-tmp" /tmp --bind "$FX/hooks" /hooks \
+        "${initrd_etc[@]}" --setenv hookdir /hooks \
+        --setenv BASH_ENV /lib/dracut-lib.sh --setenv ifname eth0:52:54:00:12:34:56
+    case "$script" in
+        *xcat-prepivot.sh) ;;
+        *) [ "$(cat "$FX/extracted")" = 'packed image' ] ;;
+    esac
+    cmp "$FX/resolv.conf" "$FX/newroot/etc/resolv.conf"
+    [ -s "$FX/hooks/initqueue/xcat.sh" ]
+    [ -f "$FX/hooks/initqueue/work" ]
+    [ "$(find "$FX/newroot/var/lib/dhclient" -mindepth 1 -printf '%f\n')" = dhclient-eth1.leases ]
+    [ "$(cat "$FX/newroot/var/lib/dhclient/dhclient-eth1.leases")" = 'existing lease' ]
+    [ "$(find "$FX/newroot/etc/sysconfig/network-scripts" -mindepth 1 -printf '%f\n')" = ifcfg-eth1 ]
+    [ "$(cat "$FX/newroot/etc/sysconfig/network-scripts/ifcfg-eth1")" = 'existing configuration' ]
+    case "$script" in
+        */statelite/*) [ "$(cat "$FX/init-scripts")" = "$(printf 'localdisk\nstatelite')" ] ;;
+    esac
+}
+
+@test 'the EL10 stateless handoff leaves leases and ifcfg files unchanged' {
+    check_el10_handoff xCAT-server/share/xcat/netboot/rh/dracut_105/stateless/xcatroot
+}
+
+@test 'the EL10 statelite image handoff leaves leases and ifcfg files unchanged' {
+    check_el10_handoff xCAT-server/share/xcat/netboot/rh/dracut_105/statelite/xcatroot rootimg-statelite.gz
+}
+
+@test 'the EL10 statelite prepivot handoff leaves leases and ifcfg files unchanged' {
+    check_el10_handoff xCAT-server/share/xcat/netboot/rh/dracut_105/statelite/xcat-prepivot.sh
 }
 
 @test 'the Ubuntu xcatroot reads its kernel arguments when systemd starts it without them' {

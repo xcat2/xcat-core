@@ -41,6 +41,44 @@ xcat_static_ip6_fields()
     printf '%s %s %s\n' "$addr" "$prefix" "$gw"
 }
 
+# xcat_write_netplan <file> <nic> <mac> [<address> <prefix> [<gateway>]] -- write the netplan
+# of the booted system: the static IPv6 address when one is given, DHCPv4 otherwise.
+xcat_write_netplan()
+{
+    local file=$1 nic=$2 mac=$3 addr=$4 prefix=$5 gw=$6
+
+    if [ -n "$addr" ]; then
+        cat > $file <<XCATNETPLAN6
+network:
+  version: 2
+  ethernets:
+    $nic:
+      dhcp4: false
+      addresses: [$addr/$prefix]
+      match:
+        macaddress: "$mac"
+XCATNETPLAN6
+        if [ -n "$gw" ]; then
+            cat >> $file <<XCATNETPLAN6GW
+      routes:
+        - to: default
+          via: $gw
+XCATNETPLAN6GW
+        fi
+    else
+        cat > $file <<XCATNETPLAN
+network:
+  version: 2
+  ethernets:
+    $nic:
+      dhcp4: true
+      match:
+        macaddress: "$mac"
+XCATNETPLAN
+    fi
+    chmod 600 $file
+}
+
 NEWROOT=$3
 RWDIR=.statelite
 
@@ -87,20 +125,11 @@ rootimg_fetch_checksum() {
 	wget -q -O "$2" "$1.sha256"
 }
 
-# Prints why the file $2 cannot be used, unless it matches the SHA-256 checksum published for the image at $1.
-rootimg_matches_checksum() {
-	command -v sha256sum >/dev/null 2>&1 || { echo "this initial ramdisk has no sha256sum to check $1"; return 1; }
-	rootimg_fetch_checksum "$1" /tmp/rootimg.sha256 || { echo "cannot download $1.sha256"; return 1; }
-	rootimg_sum=$(sha256sum <"$2") || { echo "sha256sum cannot read $2"; return 1; }
-	# While packimage replaces the archive, the checksum file lists the new and the previous archive.
-	# A download that began before the replacement matches the checksum file fetched before it.
-	cat /tmp/rootimg.sha256 /tmp/rootimg.sha256.before >/tmp/rootimg.sums 2>/dev/null
-	while read -r rootimg_expected rootimg_name; do
-		[ "${rootimg_sum%% *}" = "$rootimg_expected" ] && return 0
-	done </tmp/rootimg.sums
-	echo "$1 does not match $1.sha256"
-	return 1
+rootimg_checksum_error() {
+    echo "cannot download $1.sha256"
 }
+
+. /lib/xcat-rootimg-checksum.sh || exit 1
 
 # Downloads the image at $1 to the file $2, over UFTP the first time when nodeset asks for it.
 rootimg_download() {
@@ -357,40 +386,7 @@ if [ -z $STATEMNT ]; then
 
     if [ -x $NEWROOT/usr/sbin/netplan ]; then
       mkdir -p $NEWROOT/etc/netplan
-      if [ -n "$XCAT_IP6_FIELDS" ]; then
-        set -- $XCAT_IP6_FIELDS
-        XCAT_IP6_ADDR=$1
-        XCAT_IP6_PREFIX=$2
-        XCAT_IP6_GW=$3
-        cat > $NEWROOT/etc/netplan/90-xcat.yaml <<XCATNETPLAN6
-network:
-  version: 2
-  ethernets:
-    $ETHX:
-      dhcp4: false
-      addresses: [$XCAT_IP6_ADDR/$XCAT_IP6_PREFIX]
-      match:
-        macaddress: "$MACX"
-XCATNETPLAN6
-        if [ -n "$XCAT_IP6_GW" ]; then
-          cat >> $NEWROOT/etc/netplan/90-xcat.yaml <<XCATNETPLAN6GW
-      routes:
-        - to: default
-          via: $XCAT_IP6_GW
-XCATNETPLAN6GW
-        fi
-        chmod 600 $NEWROOT/etc/netplan/90-xcat.yaml
-      else
-      cat > $NEWROOT/etc/netplan/90-xcat.yaml <<XCATNETPLAN
-network:
-  version: 2
-  ethernets:
-    $ETHX:
-      dhcp4: true
-      match:
-        macaddress: "$MACX"
-XCATNETPLAN
-      fi
+      xcat_write_netplan $NEWROOT/etc/netplan/90-xcat.yaml "$ETHX" "$MACX" $XCAT_IP6_FIELDS
     elif [ -d $NEWROOT/etc/sysconfig/network-scripts ]; then
       echo "DEVICE=$ETHX" > $NEWROOT/etc/sysconfig/network-scripts/ifcfg-$ETHX
       echo "BOOTPROTO=dhcp" >> $NEWROOT/etc/sysconfig/network-scripts/ifcfg-$ETHX

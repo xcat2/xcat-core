@@ -15,6 +15,8 @@ use lib dirname(__FILE__);
 use xCAT::ProfileUtils;
 use xCAT::SvrUtils;
 
+my $kdump_policy_file = dirname(realpath(__FILE__)) . '/xcat-dump-memory.conf';
+
 sub el_major_version {
     my $version = shift;
 
@@ -70,6 +72,28 @@ sub openeuler_release_version {
     return $release;
 }
 
+#--------------------------------------------------------------------------
+
+=head3   package_failure_is_fatal
+
+    Descriptions:
+        Decide whether a failed package manager call stops genimage.
+    Arguments:
+        $rc       - the exit status of the package manager
+        $osver    - the osimage osvers
+        $gpgcheck - true when linuximage.gpgcheck asks for signature checks
+    Returns:
+        1 when genimage must stop, 0 otherwise
+
+=cut
+
+#--------------------------------------------------------------------------
+sub package_failure_is_fatal {
+    my ($rc, $osver, $gpgcheck) = @_;
+    return 0 unless $rc;
+    return ($gpgcheck || defined(openeuler_release_version($osver))) ? 1 : 0;
+}
+
 sub rpm_trusted_keys {
     open(my $rpm, '-|', 'rpm', '-qa', '--qf', "%{DESCRIPTION}\n", 'gpg-pubkey*')
       or die "Cannot read trusted RPM keys: $!\n";
@@ -121,13 +145,19 @@ sub disable_vendor_repositories {
 # kdump.service fails without dump memory, which a stateless command line
 # reserves only with crashkernel= or, on POWER, fadump=.
 sub skip_kdump_without_dump_memory {
-    my ($rootimg_dir) = @_;
+    my ($rootimg_dir, $policy_file) = @_;
     return unless -e "$rootimg_dir/usr/lib/systemd/system/kdump.service";
+    $policy_file //= $kdump_policy_file;
+    open(my $policy, '<', $policy_file)
+      or die "Cannot read $policy_file: $!\n";
+    local $/;
+    my $conditions = <$policy>;
+    close($policy) or die "Cannot read $policy_file: $!\n";
     my $dropin_dir = "$rootimg_dir/etc/systemd/system/kdump.service.d";
     mkpath($dropin_dir);
     open(my $fh, '>', "$dropin_dir/xcat-dump-memory.conf")
       or die "Cannot write $dropin_dir/xcat-dump-memory.conf: $!\n";
-    print $fh "[Unit]\nConditionKernelCommandLine=|crashkernel\nConditionKernelCommandLine=|fadump\n";
+    print $fh $conditions;
     close($fh) or die "Cannot write $dropin_dir/xcat-dump-memory.conf: $!\n";
 }
 
@@ -208,6 +238,21 @@ sub add_uftp_receiver {
     File::Copy::copy($helper, $copy) && chmod(0644, $copy) or die("Error: cannot copy $helper to $copy: $!\n");
     print "Adding the UFTP receiver $receiver to the initial ramdisk.\n";
     return $receiver;
+}
+
+sub stage_rootimg_helpers {
+    my ($moduledir, $wanted) = @_;
+    foreach my $name (qw(xcat-rootimg-checksum.sh xcat-rootimg-install.sh)) {
+        my $copy = "$moduledir/$name";
+        if (-e $copy || -l $copy) {
+            unlink($copy) or die("Error: cannot remove $copy: $!\n");
+        }
+        next unless $wanted;
+        my $helper = dirname(__FILE__) . "/$name";
+        File::Copy::copy($helper, $copy) && chmod(oct('644'), $copy)
+          or die("Error: cannot copy $helper to $copy: $!\n");
+    }
+    return;
 }
 
 # Returns the lsinitrd lines of the initial ramdisk $initrd, a path inside the image, or undef when the image cannot list it.
