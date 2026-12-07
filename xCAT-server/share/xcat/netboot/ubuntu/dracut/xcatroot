@@ -41,6 +41,28 @@ xcat_static_ip6_fields()
     printf '%s %s %s\n' "$addr" "$prefix" "$gw"
 }
 
+# xcat_static_ip6_hostname <ip= parameter> -- print the hostname field of the static IPv6 form.
+xcat_static_ip6_hostname()
+{
+    local spec rest
+
+    spec="${1#ip=}"
+    case "$spec" in
+    \[*) ;;
+    *) return 1 ;;
+    esac
+    rest="${spec#*\]:}"
+    rest="${rest#*:}"
+    case "$rest" in
+    \[*) rest="${rest#*\]:}" ;;
+    *) rest="${rest#*:}" ;;
+    esac
+    rest="${rest#*:}"
+    rest="${rest%%:*}"
+    [ -n "$rest" ] || return 1
+    printf '%s\n' "$rest"
+}
+
 # xcat_write_netplan <file> <nic> <mac> [<address> <prefix> [<gateway>]] -- write the netplan
 # of the booted system: the static IPv6 address when one is given, DHCPv4 otherwise.
 xcat_write_netplan()
@@ -415,6 +437,18 @@ if [ ! -s "$NEWROOT/etc/hostname" ]; then
     [ -n "$xcat_name" ] || continue
     echo "${xcat_name%%.*}" >"$NEWROOT/etc/hostname"
     break
+  done
+fi
+# A node with a static address has no lease. Its ip= argument carries the name.
+if [ ! -s "$NEWROOT/etc/hostname" ]; then
+  for xcat_cmdline_word in $(cat "${XCAT_CMDLINE:-/proc/cmdline}"); do
+    case "$xcat_cmdline_word" in
+    ip=\[*)
+      xcat_name=$(xcat_static_ip6_hostname "$xcat_cmdline_word") &&
+        echo "${xcat_name%%.*}" >"$NEWROOT/etc/hostname"
+      break
+      ;;
+    esac
   done
 fi
 
