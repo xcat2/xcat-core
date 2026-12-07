@@ -688,8 +688,9 @@ install() {
     _dracut_install_opt /usr/sbin/rpc.idmapd
     dracut_install ps free find #debug
     inst_dir /var/lib/nfs
-    inst_dir /var/lib/nfs/statd/sm
-    inst_dir /var/lib/nfs/statd/sm.bak
+    # Debian builds nfs-utils with the state directory /var/lib/nfs, not /var/lib/nfs/statd.
+    inst_dir /var/lib/nfs/sm
+    inst_dir /var/lib/nfs/sm.bak
     inst_dir /var/lib/nfs/rpc_pipefs/nfs
     inst "/bin/bash" "/bin/sh"
     inst "/usr/share/terminfo/l/linux"
