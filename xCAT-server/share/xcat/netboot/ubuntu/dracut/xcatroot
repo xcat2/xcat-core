@@ -54,6 +54,8 @@ network:
   ethernets:
     $nic:
       dhcp4: false
+      dhcp6: false
+      accept-ra: false
       addresses: [$addr/$prefix]
       match:
         macaddress: "$mac"
