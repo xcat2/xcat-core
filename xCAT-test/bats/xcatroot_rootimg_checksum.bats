@@ -470,6 +470,34 @@ check_el10_handoff()
     [ "$(cat "$FX/newroot-hostname")" = node01 ]
 }
 
+@test 'the Ubuntu xcatroot names a static IPv6 node from its ip= argument' {
+    # A node with a static address has no lease, and the hostname field of ip= carries its name.
+    : >"$FX/tree/etc/hostname"
+    (cd "$FX/tree" && find . | cpio -H newc -o 2>/dev/null | gzip -c) >"$FX/served/rootimg.cpio.gz"
+    (cd "$FX/served" && sha256sum rootimg.cpio.gz >rootimg.cpio.gz.sha256)
+    mkdir -p "$FX/leases"
+    KERNEL_ARGS='ip=[2001:db8::10]::[2001:db8::1]:64:node02:eth0:none'
+    run_xcatroot xCAT-server/share/xcat/netboot/ubuntu/dracut/xcatroot dash \
+        --setenv XCAT_NETWORKD_LEASES /fx/leases --setenv XCAT_RESOLV_CONF /fx/resolv.conf \
+        --setenv XCAT_CMDLINE /fx/cmdline
+    [ "$(cat "$FX/extracted" 2>/dev/null)" = 'packed image' ]
+    [ "$(cat "$FX/newroot-hostname")" = node02 ]
+}
+
+@test 'the Ubuntu xcatroot prefers the lease name to the ip= argument' {
+    : >"$FX/tree/etc/hostname"
+    (cd "$FX/tree" && find . | cpio -H newc -o 2>/dev/null | gzip -c) >"$FX/served/rootimg.cpio.gz"
+    (cd "$FX/served" && sha256sum rootimg.cpio.gz >rootimg.cpio.gz.sha256)
+    mkdir -p "$FX/leases"
+    printf 'HOSTNAME=node01.cluster.example\n' >"$FX/leases/2"
+    KERNEL_ARGS='ip=[2001:db8::10]::[2001:db8::1]:64:node02:eth0:none'
+    run_xcatroot xCAT-server/share/xcat/netboot/ubuntu/dracut/xcatroot dash \
+        --setenv XCAT_NETWORKD_LEASES /fx/leases --setenv XCAT_RESOLV_CONF /fx/resolv.conf \
+        --setenv XCAT_CMDLINE /fx/cmdline
+    [ "$(cat "$FX/extracted" 2>/dev/null)" = 'packed image' ]
+    [ "$(cat "$FX/newroot-hostname")" = node01 ]
+}
+
 @test 'the Ubuntu xcatroot keeps a hostname that the image sets' {
     printf 'fixed\n' >"$FX/tree/etc/hostname"
     (cd "$FX/tree" && find . | cpio -H newc -o 2>/dev/null | gzip -c) >"$FX/served/rootimg.cpio.gz"
