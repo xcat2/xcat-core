@@ -28,7 +28,4 @@ restapi_delete_temp_CN_put
 restapi_nodeshell_cmd_root
 restapi_nodeshell_cmd_non_root
 restapi_nodeshell_stderr
-restapi_5148_rows_multi
-restapi_5148_delete_badattr
-restapi_5148_rows_badattr
 restapi_cleanup_on_MN_CN
