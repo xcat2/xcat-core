@@ -1030,7 +1030,7 @@ sub openeuler_repo_url {
     die "Unknown repository '$repo'\n" unless $repo =~ /\Axcat-(?:core|dep)\z/;
     # The devel channel publishes the core as core-snap.
     my $dir = $channel eq 'devel' && $repo eq 'xcat-core' ? 'core-snap' : $repo;
-    return "https://xcat.org/files/xcat/repos/yum/$channel/$dir/$subdir";
+    return "https://xcat.org/files/xcat/repos/openeuler/$channel/$dir/$subdir";
 }
 
 #-------------------------------------------------------------------------------
