@@ -49,8 +49,8 @@ repositories() {
         for GO_XCAT_ARCH in x86_64 ppc64le; do
             run repositories
             [ "$status" -eq 0 ]
-            grep -Fx "baseurl=https://packages.example.test/xcat/yum/latest/xcat-core/openeuler$expected/$GO_XCAT_ARCH" "$FIXTURE/xcat-core.repo"
-            grep -Fx "baseurl=https://packages.example.test/xcat/yum/latest/xcat-dep/openeuler$expected/$GO_XCAT_ARCH" "$FIXTURE/xcat-dep.repo"
+            grep -Fx "baseurl=https://packages.example.test/xcat/openeuler/latest/xcat-core/openeuler$expected/$GO_XCAT_ARCH" "$FIXTURE/xcat-core.repo"
+            grep -Fx "baseurl=https://packages.example.test/xcat/openeuler/latest/xcat-dep/openeuler$expected/$GO_XCAT_ARCH" "$FIXTURE/xcat-dep.repo"
         done
     done <<'CASES'
 20.03 (LTS-SP4)|20.03sp4
@@ -102,7 +102,8 @@ CASES
     REPO_VERSION=devel
     run repositories
     [ "$status" -eq 0 ]
-    grep -Fx 'baseurl=https://packages.example.test/xcat/yum/devel/core-snap/openeuler24.03sp3/x86_64' "$FIXTURE/xcat-core.repo"
+    grep -Fx 'baseurl=https://packages.example.test/xcat/openeuler/devel/core-snap/openeuler24.03sp3/x86_64' "$FIXTURE/xcat-core.repo"
+    grep -Fx 'baseurl=https://packages.example.test/xcat/openeuler/devel/xcat-dep/openeuler24.03sp3/x86_64' "$FIXTURE/xcat-dep.repo"
 }
 
 @test "offline native repositories still enforce package signatures" {
