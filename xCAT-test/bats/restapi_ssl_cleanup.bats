@@ -8,10 +8,12 @@
 load helpers/script_sandbox
 
 setup() {
-    setup_script_sandbox cat cp mv rm sed tr
+    setup_script_sandbox cat cp grep mv rm sed tr
     mkdir -p "$fixture/etc/httpd/conf.d"
     printf 'ID="almalinux"\nID_LIKE="rhel centos fedora"\n' >"$fixture/etc/os-release"
     printf 'SSLCertificateFile /etc/pki/tls/certs/localhost.crt\n' >"$fixture/etc/httpd/conf.d/ssl.conf"
+    # cleanup removes mod_ssl only when setup installed it.
+    printf 'mod_ssl\n' >"$fixture/etc/httpd/xcattest-restapi-ssl.state"
     sandbox+=(--ro-bind "$(repo_path xCAT-test/autotest/testcase/restapi/restapi_ssl.sh)" /run/restapi_ssl.sh)
     for tool in dnf systemctl; do
         printf '#!/bin/sh\nprintf "%%s %%s\\n" %s "$*" >>/run/fixture/calls\n' "$tool" >"$fixture/bin/$tool"
