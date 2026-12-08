@@ -45,6 +45,7 @@ our @EXPORT_OK = qw(
     buildinfo_text
     targetarch_from_target
     openeuler_build_target openeuler_repo_subdir package_skip_reason
+    openeuler_repo_url xcat_release_repo_text
     mock_config_text mock_build_owner prepare_mock_resultdirs
     genesis_chroot_name genesis_target_arch genesis_build_plan
     genesis_log_errors genesis_log_deny_rules deb_belongs_to_dist
@@ -1002,6 +1003,60 @@ sub openeuler_repo_subdir {
     die "Unsupported openEuler build target '$target'\n"
         unless $target =~ /\Aopeneuler-((?:20|22|24)\.03(?:sp[1-9][0-9]*)?)-(x86_64|ppc64le)\z/;
     return "openeuler$1/$2";
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 openeuler_repo_url
+
+    Descriptions:
+        The xcat.org address of a published openEuler repository.
+    Arguments:
+        $channel: devel or latest
+        $repo:    xcat-core or xcat-dep
+        $target:  the build target, for example openeuler-24.03sp4-x86_64
+    Returns:
+        The base URL, or undef when $target is not an openEuler target.
+        Dies on an unknown channel or repository.
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub openeuler_repo_url {
+    my ($channel, $repo, $target) = @_;
+    my $subdir = openeuler_repo_subdir($target);
+    return undef unless defined $subdir;
+    die "Unknown repository channel '$channel'\n" unless $channel =~ /\A(?:devel|latest)\z/;
+    die "Unknown repository '$repo'\n" unless $repo =~ /\Axcat-(?:core|dep)\z/;
+    # The devel channel publishes the core as core-snap.
+    my $dir = $channel eq 'devel' && $repo eq 'xcat-core' ? 'core-snap' : $repo;
+    return "https://xcat.org/files/xcat/repos/yum/$channel/$dir/$subdir";
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 xcat_release_repo_text
+
+    Descriptions:
+        Point one xCAT-release repository file at the latest openEuler channel.
+    Arguments:
+        $contents: the text of xcat-core.repo or xcat-dep.repo
+        $repo:     xcat-core or xcat-dep
+        $target:   the openEuler build target
+    Returns:
+        The new text. Dies unless the file has exactly one EL baseurl line.
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub xcat_release_repo_text {
+    my ($contents, $repo, $target) = @_;
+    my $url = openeuler_repo_url('latest', $repo, $target);
+    die "Not an openEuler build target: $target\n" unless defined $url;
+    my $suffix = $repo eq 'xcat-dep' ? '/rh$releasever/$basearch' : '';
+    my $changed = $contents =~ s{^baseurl=\S+/\Q$repo$suffix\E$}{baseurl=$url}mg;
+    die "Expected one bootstrap baseurl in $repo.repo\n" unless $changed == 1;
+    return $contents;
 }
 
 # The rpm architecture a mock target builds for. A target carries the arch as its
