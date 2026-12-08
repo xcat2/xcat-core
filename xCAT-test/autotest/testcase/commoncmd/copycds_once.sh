@@ -6,7 +6,7 @@
 # it prints an info message and returns before it copies anything, with rc 0.
 os=$1
 iso=$2
-if [[ $os =~ ^ubuntu ]]; then
+if [[ $os =~ ^(ubuntu|debian) ]]; then
     exec copycds "$iso"
 fi
 exec copycds -w "$iso"
