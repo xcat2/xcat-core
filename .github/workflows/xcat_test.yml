@@ -91,6 +91,11 @@ jobs:
       - name: Exercise the install script library
         if: ${{ !cancelled() }}
         run: prove xCAT-test/native/networkmanager_autoconnect.t
+      - name: Test the Python agent client
+        if: ${{ !cancelled() }}
+        run: |
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-install-suggests python3-pytest python3-mock python3-requests python3-gevent
+          cd xCAT-openbmc-py/lib/python/agent && python3 -m pytest -q tests/unit
       - name: Exercise the DHCP server detector
         if: ${{ !cancelled() }}
         run: prove xCAT-test/native/detect_dhcpd_tcpdump_lookup.t
