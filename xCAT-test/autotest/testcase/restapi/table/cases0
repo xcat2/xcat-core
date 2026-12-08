@@ -55,16 +55,6 @@ cmd:lsdef -l -t network
 check:output=~REST API TEST
 end
 
-start:delete_network_rest
-description: create a network and delele network with REST API
-label:others,restapi
-cmd: restapitest -m POST -r /networks/network_rest -d '{"gateway":"10.1.0.1","mask":"255.255.0.0","net":"199.168.0.0"}' -u $$username -p $$password
-cmd: restapitest -m DELETE -r /tables/networks/rows/net=199.168.0.0 -u $$username -p $$password
-check:rc==200
-cmd: lsdef -t network network_rest
-check:output=~Error: (\[.*?\]: )?Could not find an object named 'network_rest' of type 'network'.
-end
-
 start:restapi_5465_xcoll_range
 description: xcoll=1 groups the nodes of a bracketed noderange into one key when the client sends the brackets (curl -g), as it does for a list (xcat-core/#5465)
 label:restapi
@@ -74,4 +64,14 @@ cmd:curl -g -s --cacert /install/postscripts/ca/ca-cert.pem "https://$$MN/xcatws
 check:output=~"rest5465n[12],rest5465n[12]"
 cmd:rmdef -t node -o rest5465n1,rest5465n2
 check:rc==0
+end
+
+start:delete_network_rest
+description: create a network and delele network with REST API
+label:others,restapi
+cmd: restapitest -m POST -r /networks/network_rest -d '{"gateway":"10.1.0.1","mask":"255.255.0.0","net":"199.168.0.0"}' -u $$username -p $$password
+cmd: restapitest -m DELETE -r /tables/networks/rows/net=199.168.0.0 -u $$username -p $$password
+check:rc==200
+cmd: lsdef -t network network_rest
+check:output=~Error: (\[.*?\]: )?Could not find an object named 'network_rest' of type 'network'.
 end

@@ -19,6 +19,7 @@ restapi_reset_id_temp_CN
 restapi_modify_vmmemory_temp_CN
 restapi_delete_id_temp_CN
 restapi_show_temp_CN_osimage
+restapi_5465_xcoll_range
 restapi_list_nodes_wrong_password
 restapi_list_nodes_invalid_option
 restapi_list_invalid_resource
@@ -27,5 +28,4 @@ restapi_modify_wrong_field_CN
 restapi_delete_temp_CN_put
 restapi_nodeshell_cmd_root
 restapi_nodeshell_cmd_non_root
-restapi_5465_xcoll_range
 restapi_cleanup_on_MN_CN
