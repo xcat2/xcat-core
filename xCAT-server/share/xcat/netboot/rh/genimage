@@ -938,6 +938,7 @@ unless (defined(imgutils::openeuler_release_version($osver))) {
     mkpath "$rootimg_dir/etc/init.d";
     system("cp $cwd/../add-on/statelite/rc.statelite $rootimg_dir/etc/init.d/statelite");
     system("cp $cwd/../add-on/statelite/rc.localdisk $rootimg_dir/etc/init.d/localdisk");
+    imgutils::mask_sysv_helpers($rootimg_dir, qw(statelite localdisk));
 }
 
 # also need to add this file:
