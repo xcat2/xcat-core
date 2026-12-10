@@ -119,7 +119,7 @@ SH
                         is(scalar(() = $calls =~ /^a2enmod <headers>$/mg), $platform eq 'suse' ? 1 : 0,
                             "$event RPM enables headers when a2enmod exists");
                         my @reloads = $calls =~ /^(systemctl <reload> <$daemon(?:\.service)?>|$daemon <reload>)$/mg;
-                        my $reload = !$gated && ($package eq 'xCATsn' || ($event eq 'upgrade' && $mode ne 'inactive'));
+                        my $reload = !$gated && $mode ne 'inactive' && ($package eq 'xCATsn' || $event eq 'upgrade');
                         my $expected = $mode eq 'legacy' ? "$daemon <reload>" :
                             'systemctl <reload> <' . $daemon . ($package eq 'xCATsn' ? '.service' : '') . '>';
                         is_deeply(\@reloads, $reload ? [$expected] : [], "$event RPM Apache reload respects service activity and chroot state");
