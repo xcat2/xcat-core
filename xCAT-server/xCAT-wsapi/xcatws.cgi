@@ -1,6 +1,13 @@
 #!/usr/bin/perl
 # IBM(c) 2014 EPL license http://www.eclipse.org/legal/epl-v10.html
 use strict;
+
+BEGIN
+{
+    $::XCATROOT = $ENV{'XCATROOT'} ? $ENV{'XCATROOT'} : '/opt/xcat';
+    unshift @INC, "$::XCATROOT/lib/perl";
+}
+use xCAT::RestUtils;
 use CGI qw/:standard/; #todo: remove :standard when the code only uses object oriented interface
 use Data::Dumper;
 
@@ -1377,8 +1384,7 @@ my $pageContent = ''; # Global var containing the ouptut back to the rest client
 my %header_info;      #Global var containing the extra info to the http header
 my $request = { clienttype => 'ws' }; # Global var that holds the request to send to xcatd
 my $remote_host = $q->remote_host();
-my ($client_name, $client_aliases) = gethostbyaddr(inet_aton($remote_host), AF_INET);
-$request->{remote_client}->[0]= $client_name.','.$client_aliases;
+$request->{remote_client}->[0] = xCAT::RestUtils::remote_client($remote_host);
 
 my $format = 'json';                  # The output format for a request invoke
 my $xmlinstalled; # Global var to speicfy whether the xml modules have been loaded
@@ -3199,7 +3205,7 @@ sub filterData {
 
 
         if (exists($_->{serverdone})) {
-            if (defined($outputerror->{error}) || defined($outputerror->{error})) {
+            if (xCAT::RestUtils::error_ends_request($outputerror->{error}, $outputerror->{errorcode})) {
                 addPageContent($JSON->encode($outputerror));
 
                 #return the default http error code to be 403 forbidden
