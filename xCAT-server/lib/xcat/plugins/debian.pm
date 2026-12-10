@@ -809,6 +809,31 @@ sub static_ip6_boot_arg {
 
 #-------------------------------------------------------------------------------
 
+=head3 ipv6_only_resolver_args
+
+    The dracut arguments that give an IPv6-only node its name servers and its
+    search domain.
+
+    A static ip= gets no DHCP lease, so xcatroot writes resolv.conf from these.
+
+    Arguments:
+        $node  the node being booted
+    Returns:
+        the arguments, space separated, or '' when the node has no IPv6 name server
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub ipv6_only_resolver_args {
+    my ($node) = @_;
+
+    return xCAT::NetworkUtils::dracut_resolver_args(
+        [ xCAT::NetworkUtils->ipv6_nameservers_for_node($node) ],
+        xCAT::NetworkUtils->getNodeDomains([$node])->{$node});
+}
+
+#-------------------------------------------------------------------------------
+
 =head3 install_iso_name
 
     The name the install ISO takes inside the install tree.
@@ -2194,10 +2219,7 @@ sub mknetboot
               || $net_params->{ip6};
             $kcmdline .= "$ip6 " if $ip6;
 
-            # A static ip= gets no DHCP lease, so xcatroot writes resolv.conf from these.
-            my $resolver_args = xCAT::NetworkUtils::dracut_resolver_args(
-                [ xCAT::NetworkUtils->ipv6_nameservers_for_node($node) ],
-                xCAT::NetworkUtils->getNodeDomains([$node])->{$node});
+            my $resolver_args = ipv6_only_resolver_args($node);
             $kcmdline .= "$resolver_args " if $resolver_args;
         }
 
