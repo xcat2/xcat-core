@@ -802,7 +802,7 @@ sub static_ip6_boot_arg {
     my ($address, undef, $gateway, $prefix) = $cfg6->($node);
     $gateway = $resolve->($node, $gateway)
       if defined($gateway) && length($gateway);
-    my $ip = xCAT::NetworkUtils::dracut_static_ip6($address, $gateway, $prefix, $nicname);
+    my $ip = xCAT::NetworkUtils::dracut_static_ip6($address, $gateway, $prefix, $nicname, $node);
     return unless $ip;
     return join(' ', @args, 'rd.bootif=0', $ip);
 }

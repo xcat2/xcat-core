@@ -4052,13 +4052,14 @@ sub get_all_nicips {
                   $gateway the IPv6 gateway, which may be empty
                   $prefix the prefix length
                   $nicname the interface name, which may be empty
+                  $hostname the node name, which may be empty
     Returns:      the ip= parameter, or undef when there is nothing to configure
 
 =cut
 
 #-------------------------------------------------------------------------------
 sub dracut_static_ip6 {
-    my ($address, $gateway, $prefix, $nicname) = @_;
+    my ($address, $gateway, $prefix, $nicname, $hostname) = @_;
 
     return unless defined($address) && length($address);
     return unless defined($prefix) && $prefix =~ /\A\d+\z/ && $prefix <= 128;
@@ -4067,7 +4068,8 @@ sub dracut_static_ip6 {
     # client:peer:gateway:prefix:hostname:interface:autoconf.
     my $gw = (defined($gateway) && length($gateway)) ? "[$gateway]" : '';
     my $nic = defined($nicname) ? $nicname : '';
-    return "ip=[$address]::$gw:${prefix}::${nic}:none";
+    my $host = defined($hostname) ? $hostname : '';
+    return "ip=[$address]::$gw:${prefix}:${host}:${nic}:none";
 }
 
 #-------------------------------------------------------------------------------
