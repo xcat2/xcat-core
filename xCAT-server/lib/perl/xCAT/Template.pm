@@ -21,6 +21,7 @@ use xCAT::PasswordUtils;
 use xCAT::MsgUtils;
 use xCAT::SELinux;
 use XML::Simple;
+use JSON ();
 
 BEGIN
 {
@@ -286,6 +287,21 @@ sub subvars {
         $inc =~ s/#INCLUDE_DEFAULT_RMPKGLIST_S#/#INCLUDE_RMPKGLIST:$pkglistfile#/g;
     }
 
+    # An Agama profile is JSON, so its lists are JSON string items, not XML elements.
+    if ($inc =~ /#INCLUDE_DEFAULT_(?:PKGLIST|PTRNLIST)_JSON#/) {
+        my @records;
+        if ($pkglistfile) {
+            require xCAT::Postage;
+            @records = xCAT::Postage->get_pkglist_records($pkglistfile);
+            if (my ($bad) = grep { /^#INCLUDEBAD:/ } @records) {
+                $bad =~ s/^#INCLUDEBAD:(.*)#$/$1/;
+                return $bad;
+            }
+        }
+        $inc =~ s/#INCLUDE_DEFAULT_PKGLIST_JSON#/agama_json_items(0, @records)/eg;
+        $inc =~ s/#INCLUDE_DEFAULT_PTRNLIST_JSON#/agama_json_items(1, @records)/eg;
+    }
+
     # osimage environvar reaches apt-get through ospkgs alone, so such an image installs its list there,
     # and its pkgdir mirrors, which may need those variables too, stay out of the installer's sources
     my $environvar_set = ( $namedargs{environvar} // '' ) =~ /\S/;
@@ -497,6 +513,7 @@ sub subvars {
         $inc =~ s/#TABLE:([^:]+):([^:]+):([^#]+)#/tabdb($1,$2,$3)/eg;
         $inc =~ s/#TABLEBLANKOKAY:([^:]+):([^:]+):([^#]+)#/tabdb($1,$2,$3,'1')/eg;
         $inc =~ s/#INCLUDE_NOP:([^#^\n]+)#/includefile($1,1,0)/eg;
+        $inc =~ s/#XCATVAR_JSON:([^#]+)#/json_string(envvar($1))/eg;
         $inc =~ s/#XCATVAR:([^#]+)#/envvar($1)/eg;
         $inc =~ s/#ENV:([^#]+)#/envvar($1)/eg;
         $inc =~ s/#UBUNTU_SUBIQUITY_APT_CONFIG#/ubuntu_subiquity_apt_config($media_dir, $namedargs{osarch}, $installer_pkgdirs)/eg;
@@ -2230,6 +2247,50 @@ sub subiquity_install_nic {
 sub subiquity_install_mac {
     my (undef, $macaddress) = subiquity_install_netcfg_for_node();
     return $macaddress;
+}
+
+#-------------------------------------------------------
+
+=head3 agama_json_items
+
+    Descriptions: The packages or the patterns of a SUSE pkglist, as the items of a JSON array.
+    Arguments: 1 for the patterns (records that start with @), 0 for the packages; then the
+               pkglist records
+    Returns: the quoted names separated by ", ", or an empty string
+=cut
+
+#-------------------------------------------------------
+sub agama_json_items
+{
+    my ($patterns, @records) = @_;
+    my @names;
+    foreach my $record (@records) {
+        foreach my $word (split /\s+/, $record) {
+            next if $word eq '' or $word =~ /^[#-]/;
+            if ($word =~ /^@(.+)$/) {
+                push @names, $1 if $patterns;
+            } elsif (!$patterns) {
+                push @names, $word;
+            }
+        }
+    }
+    return join(', ', map { json_string($_) } @names);
+}
+
+#-------------------------------------------------------
+
+=head3 json_string
+
+    Descriptions: A value as a JSON string, for a template that is read as JSON.
+    Arguments: the value; undef gives the empty string
+    Returns: the JSON string, with its quotes
+=cut
+
+#-------------------------------------------------------
+sub json_string
+{
+    my ($value) = @_;
+    return JSON->new->allow_nonref->encode($value // '');
 }
 
 # ubuntu_autoinstall_packages: the packages of the pkglist records (whole lines, as
