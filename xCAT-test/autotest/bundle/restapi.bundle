@@ -7,6 +7,9 @@ restapi_list_node_CN
 restapi_list_networks
 restapi_list_osimages
 restapi_list_policy
+restapi_5148_rows_multi
+restapi_5148_delete_badattr
+restapi_5148_rows_badattr
 restapi_create_temp_CN_put
 restapi_delete_temp_CN_put
 restapi_create_temp_CN_post
