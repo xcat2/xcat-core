@@ -83,7 +83,12 @@ main() {
             ;;
         redhat/cleanup)
             restore "$root/etc/httpd/conf.d/ssl.conf"
-            if made mod_ssl; then dnf remove -y mod_ssl; fi
+            if made mod_ssl; then
+                dnf remove -y mod_ssl
+                # httpd.service wants httpd-init.service, which left with mod_ssl. Without a reload
+                # systemd still runs the removed unit and it fails.
+                systemctl daemon-reload
+            fi
             rm -f "$state"
             systemctl restart httpd
             ;;
