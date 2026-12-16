@@ -49,6 +49,47 @@ xcat_rpm_repository_policy()
     esac
 }
 
+# xcat_otherpkgs_local_dir OTHERPKGDIR INSTALLDIR OSVER ARCH
+# Prints the local otherpkgs directory, or nothing when there is none.
+# An otherpkgdir that lists only URLs has no local directory.
+xcat_otherpkgs_local_dir()
+(
+    set -f
+    if [ -z "$1" ]; then
+        case "$3" in
+            ubuntu*) ;;
+            *) printf '%s\n' "$2/post/otherpkgs/$3/$4" ;;
+        esac
+        exit 0
+    fi
+    local_dir=
+    IFS=,
+    for dir in $1; do
+        case "$dir" in
+            http*) ;;
+            *) local_dir=$dir ;;
+        esac
+    done
+    [ -z "$local_dir" ] || printf '%s\n' "$local_dir"
+)
+
+# xcat_otherpkgs_url_gpgkey OSVER URL [KEYFILE]
+# Prints the gpgkey value of an otherpkgdir URL repository.
+# On openEuler, repodata/repomd.xml.key is absent or is not the key that signs the packages.
+xcat_otherpkgs_url_gpgkey()
+{
+    case "$1" in
+        openeuler*)
+            printf '%s' 'file:///etc/pki/rpm-gpg/RPM-GPG-KEY-openEuler'
+            [ -z "$3" ] || printf ' file://%s' "$3"
+            printf '\n'
+            ;;
+        *)
+            printf '%s\n' "${2%/}/repodata/repomd.xml.key"
+            ;;
+    esac
+}
+
 xcat_dnf_strict()
 {
     dnf --setopt=strict=1 '--setopt=*.skip_if_unavailable=False' '--setopt=*.gpgcheck=1' "$@"
