@@ -385,6 +385,20 @@ if($onlyinitrd){
     close($yumconfig);
     mkpath "$rootimg_dir/etc";
 
+    # An EL10 host rpm keeps its database in /usr/lib/sysimage/rpm, but the
+    # rpm in an EL9 or older image reads /var/lib/rpm. Link the host path to
+    # the image path, so the image sees the packages installed into it.
+    my $host_dbpath = `rpm -E %_dbpath`;
+    chomp($host_dbpath);
+    my $img_major = imgutils::el_major_version($osver);
+    if (defined($img_major) && $img_major < 10 && $host_dbpath ne "/var/lib/rpm"
+        && !-e "$rootimg_dir$host_dbpath" && !-l "$rootimg_dir$host_dbpath") {
+        mkpath "$rootimg_dir/var/lib/rpm";
+        mkpath dirname("$rootimg_dir$host_dbpath");
+        symlink(File::Spec->abs2rel("/var/lib/rpm", dirname($host_dbpath)), "$rootimg_dir$host_dbpath")
+          or die "Cannot link $rootimg_dir$host_dbpath to /var/lib/rpm: $!\n";
+    }
+
 
     my $fd;
     open($fd, ">>", "$rootimg_dir/etc/fstab");
