@@ -366,6 +366,43 @@ sub stage_dracut_module {
     return map { $_->[1] } @copy;
 }
 
+#-------------------------------------------------------------------------------
+
+=head3 disable_grub_os_prober
+
+    Descriptions:
+        Set GRUB_DISABLE_OS_PROBER=true in /etc/default/grub of an image root, before genimage
+        installs the packages. The grub2 kernel-install hook runs grub2-mkconfig in the image root
+        on ppc64le, and os-prober then maps the partitions of the management node with
+        device-mapper. A diskless image boots from the loader on the management node.
+    Arguments:
+        $rootimg_dir: the root image directory
+    Returns:
+        nothing; dies when the file cannot be written
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub disable_grub_os_prober {
+    my ($rootimg_dir) = @_;
+    my $dir  = "$rootimg_dir/etc/default";
+    my $file = "$dir/grub";
+    my $text = '';
+    if (-e $file) {
+        open(my $in, '<', $file) or die("Error: cannot read $file: $!\n");
+        $text = do { local $/; <$in> };
+        close($in);
+    }
+    my @v = $text =~ /^\s*GRUB_DISABLE_OS_PROBER=["']?([^"'\s]*)/mg;
+    return if @v && $v[-1] eq 'true';
+    mkpath($dir);
+    open(my $fh, '>>', $file) or die("Error: cannot write $file: $!\n");
+    print $fh "\n" if length($text) && $text !~ /\n\z/;
+    print $fh "GRUB_DISABLE_OS_PROBER=true\n";
+    close($fh) or die("Error: cannot write $file: $!\n");
+    return;
+}
+
 # The netboot dracut.conf names an exclusive module list, so a module nothing in the list depends
 # on is left out of the initial ramdisk. dracut reads the list and nothing else.
 #

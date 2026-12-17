@@ -384,6 +384,7 @@ if($onlyinitrd){
     $repnum -= 1;
     close($yumconfig);
     mkpath "$rootimg_dir/etc";
+    eval { imgutils::disable_grub_os_prober($rootimg_dir); 1 } or xdie($@);
 
 
     my $fd;
