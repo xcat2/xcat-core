@@ -1,0 +1,45 @@
+start:packimage_squashfs_keeps_file_capabilities
+description:packimage -m squashfs keeps the file capabilities of the rootimg
+label:others,image
+os:Linux
+cmd:which mksquashfs
+check:rc==0
+cmd:copycds $$ISO
+check:rc==0
+cmd:test -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin || genimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+check:rc==0
+cmd:cp /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/true /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap
+check:rc==0
+cmd:setcap cap_net_raw+ep /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap
+check:rc==0
+cmd:packimage -m squashfs __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+check:rc==0
+cmd:sh -c 'd=$(mktemp -d) && mount -o loop,ro /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.sfs $d && getcap $d/usr/bin/xcattest-cap; rc=$?; umount $d; rmdir $d; exit $rc'
+check:rc==0
+check:output=~cap_net_raw=ep
+cmd:rm -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.sfs
+cmd:packimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+check:rc==0
+end
+
+start:genimage_rootimg_keeps_selinux_types
+description:genimage labels the rootimg with the SELinux types of the loaded policy
+label:others,image
+os:Linux
+cmd:selinuxenabled
+check:rc==0
+cmd:copycds $$ISO
+check:rc==0
+cmd:if [ -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg ]; then mv -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak; fi
+cmd:genimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+check:rc==0
+cmd:test -e /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/etc/selinux/config
+check:rc==0
+cmd:stat -c %C /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/etc/passwd
+check:rc==0
+check:output=~:passwd_file_t:
+cmd:stat -c %C /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/var/run
+check:rc==0
+check:output=~:var_run_t:
+cmd:if [ -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak ]; then rm -rf /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg && mv -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg; fi
+end
