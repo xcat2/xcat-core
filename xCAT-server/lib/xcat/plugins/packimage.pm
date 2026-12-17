@@ -95,14 +95,14 @@ sub process_request {
         @ARGV = @{$args};
     }
     if (scalar(@ARGV) == 0) {
-        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
+        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar|squashfs] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
         return 0;
     }
 
     my $osver;
     my $arch;
     my $profile;
-    my $method = 'cpio';
+    my $method;
     my $compress;
     my $exlistloc;
     my $syncfile;
@@ -138,7 +138,7 @@ sub process_request {
         return 0;
     }
     if ($help) {
-        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
+        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar|squashfs] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
         return 0;
     }
 
@@ -605,6 +605,9 @@ sub process_request {
         $suffix = "gz";
     }
 
+    # A cpio newc archive cannot store extended attributes, so a node unpacks a rootimg without its
+    # file capabilities, ACLs and SELinux labels. Only a cpio archive gets a torrent.
+    $method = $dotorrent ? 'cpio' : 'tar' unless defined($method);
     unless (($method eq 'cpio') or ($method eq 'tar') or ($method eq 'squashfs')) {
         return $native_failure->("Invalid archive method '$method' requested");
     }
