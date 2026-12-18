@@ -32,6 +32,7 @@ Requires: (xCAT-selinux = 4:%{version}-%{release} if selinux-policy-targeted)
 # RPM 4.11 does not recognize weak dependency tags.
 %if 0%{?fedora} || 0%{?rhel} >= 8 || 0%{?suse_version} >= 1500
 Recommends: xCAT-genesis-openembedded-x86_64
+Recommends: xCAT-genesis-openembedded-aarch64
 Recommends: xCAT-genesis-openembedded-ppc64le
 Recommends: xCAT-genesis-openembedded-riscv64
 Recommends: xCAT-genesis-openembedded-s390x
@@ -254,9 +255,13 @@ fi
 [ -e "/etc/init.d/$apachedaemon" ] && chkconfig $apachedaemon on
 [ -e "/usr/lib/systemd/system/$apacheserviceunit" ] && systemctl enable $apacheserviceunit
 # prevent running it during install into chroot image
+# Reload only an active web server. systemd logs an error for a reload of an inactive unit.
 if [ -f "/proc/cmdline" ] && [ "x$(stat -c '%i %d' /)" == "x$(stat -c '%i %d' /proc/1/root/. 2>/dev/null)" ]; then
-    [ -e "/etc/init.d/$apachedaemon" ] && /etc/init.d/$apachedaemon reload
-    [ -e "/usr/lib/systemd/system/$apacheserviceunit" ] && systemctl reload $apacheserviceunit
+    if [ -e "/usr/lib/systemd/system/$apacheserviceunit" ]; then
+        systemctl is-active --quiet $apacheserviceunit && systemctl reload $apacheserviceunit
+    elif [ -e "/etc/init.d/$apachedaemon" ]; then
+        /etc/init.d/$apachedaemon reload
+    fi
 fi
     echo "xCATsn is now installed"
 %else

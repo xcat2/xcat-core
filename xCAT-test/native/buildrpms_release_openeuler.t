@@ -74,7 +74,7 @@ for my $case (@cases) {
         my $payload = read_file("$fixture/payload/etc/yum.repos.d/$repo.repo");
         is($payload, $staged, "$target $repo RPM consumes the staged bytes");
         if (defined $subdir) {
-            like($payload, qr{^baseurl=https://xcat\.org/files/xcat/repos/yum/latest/\Q$repo/$subdir\E$}m,
+            like($payload, qr{^baseurl=https://xcat\.org/files/xcat/repos/openeuler/latest/\Q$repo/$subdir\E$}m,
                 "$target $repo retains the exact native release and architecture");
         } else {
             is($payload, $original{"$repo.repo"}, "$target $repo preserves EL bytes");

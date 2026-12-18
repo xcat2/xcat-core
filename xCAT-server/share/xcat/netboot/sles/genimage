@@ -881,6 +881,7 @@ unless (-r "$pathtofiles/../add-on/statelite/rc.statelite") {
 }
 system("cp $pathtofiles/../add-on/statelite/rc.statelite $rootimg_dir/etc/init.d/statelite");
 system("cp $pathtofiles/../add-on/statelite/rc.localdisk $rootimg_dir/etc/init.d/localdisk");
+imgutils::mask_sysv_helpers($rootimg_dir, qw(statelite localdisk));
 
 # added dracutmode
 unless ($dracutmode) {    #in dracut mode, we delegate all this activity

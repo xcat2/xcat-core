@@ -321,7 +321,7 @@ sub disable_auto_profiles {
     my ($rootimg_dir, $osver) = @_;
     my $major = el_major_version($osver);
     my $confdir = "$rootimg_dir/etc/NetworkManager/conf.d";
-    return unless defined($major) && $major >= 10 && -d $confdir;
+    return unless defined($major) && $major >= 8 && -d $confdir;
     my $file = "$confdir/xcat.conf";
     my $fh;
     open($fh, '>', $file) && print($fh "[main]\nno-auto-default=*\n") && close($fh)
@@ -388,6 +388,43 @@ sub sles_dracut_network_modules {
     return ($dbus, 'network-manager', grep { $present{$_} } qw(systemd systemd-initrd dracut-systemd));
 }
 
+#-------------------------------------------------------------------------------
+
+=head3 disable_grub_os_prober
+
+    Descriptions:
+        Set GRUB_DISABLE_OS_PROBER=true in /etc/default/grub of an image root, before genimage
+        installs the packages. The grub2 kernel-install hook runs grub2-mkconfig in the image root
+        on ppc64le, and os-prober then maps the partitions of the management node with
+        device-mapper. A diskless image boots from the loader on the management node.
+    Arguments:
+        $rootimg_dir: the root image directory
+    Returns:
+        nothing; dies when the file cannot be written
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub disable_grub_os_prober {
+    my ($rootimg_dir) = @_;
+    my $dir  = "$rootimg_dir/etc/default";
+    my $file = "$dir/grub";
+    my $text = '';
+    if (-e $file) {
+        open(my $in, '<', $file) or die("Error: cannot read $file: $!\n");
+        $text = do { local $/; <$in> };
+        close($in);
+    }
+    my @v = $text =~ /^\s*GRUB_DISABLE_OS_PROBER=["']?([^"'\s]*)/mg;
+    return if @v && $v[-1] eq 'true';
+    mkpath($dir);
+    open(my $fh, '>>', $file) or die("Error: cannot write $file: $!\n");
+    print $fh "\n" if length($text) && $text !~ /\n\z/;
+    print $fh "GRUB_DISABLE_OS_PROBER=true\n";
+    close($fh) or die("Error: cannot write $file: $!\n");
+    return;
+}
+
 # The netboot dracut.conf names an exclusive module list, so a module nothing in the list depends
 # on is left out of the initial ramdisk. dracut reads the list and nothing else.
 #
@@ -421,6 +458,82 @@ sub debootstrap_finished {
     die("Error: $rootimg_dir holds an unfinished debootstrap. Remove $rootimg_dir and run genimage again.\n")
       if -e "$rootimg_dir/debootstrap";
     return -e "$rootimg_dir/var/lib/dpkg/status" ? 1 : 0;
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 mask_sysv_helpers
+
+    Descriptions:
+        Mask the units that systemd-sysv-generator would make for the statelite and localdisk
+        scripts in /etc/init.d. The xCAT dracut module runs these scripts by path before
+        switch_root; nothing starts them as services. A native unit of the same name stops the
+        generator, which otherwise logs three warnings for each script at every boot.
+    Arguments:
+        $rootimg_dir: the root image directory
+        @names:       the script names in /etc/init.d
+    Returns:
+        nothing; dies when a link cannot be made
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub mask_sysv_helpers {
+    my ($rootimg_dir, @names) = @_;
+    return unless grep { -d "$rootimg_dir/$_" } qw(usr/lib/systemd/system lib/systemd/system);
+    my $unitdir = "$rootimg_dir/etc/systemd/system";
+    mkpath($unitdir) unless -d $unitdir;
+    foreach my $name (@names) {
+        my $unit = "$unitdir/$name.service";
+        next if -e $unit && !-l $unit;
+        unlink($unit) if -l $unit;
+        symlink('/dev/null', $unit) or die("Error: cannot mask $unit: $!\n");
+    }
+    return;
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 install_postinit_service
+
+    Descriptions:
+        Install xcatpostinit into a diskless root image. An image with systemd gets the
+        native xcatpostinit.service. An image without systemd gets the SysV script in rc2.d.
+    Arguments:
+        $rootimg_dir: the root image directory
+        $postscripts_dir: the directory that holds xcatpostinit and xcatpostinit.service
+    Returns:
+        1 on success, dies when a file cannot be written
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub install_postinit_service {
+    my ($rootimg_dir, $postscripts_dir) = @_;
+    my $sysv_script = "$rootimg_dir/etc/init.d/xcatpostinit";
+    my $sysv_link   = "$rootimg_dir/etc/rc2.d/S61xcatpostinit";
+
+    unless (-d "$rootimg_dir/usr/lib/systemd/system" || -d "$rootimg_dir/lib/systemd/system") {
+        File::Copy::copy("$postscripts_dir/xcatpostinit", $sysv_script)
+          or die "Error: cannot write $sysv_script: $!\n";
+        chmod(0755, $sysv_script);
+        unlink($sysv_link);
+        symlink('../init.d/xcatpostinit', $sysv_link) or die "Error: cannot link $sysv_link: $!\n";
+        return 1;
+    }
+
+    # systemd-sysv-generator makes a second unit from an init.d script of the same name.
+    unlink($sysv_link, $sysv_script);
+    mkpath(["$rootimg_dir/opt/xcat", "$rootimg_dir/etc/systemd/system/multi-user.target.wants"]);
+    File::Copy::copy("$postscripts_dir/xcatpostinit", "$rootimg_dir/opt/xcat/xcatpostinit")
+      or die "Error: cannot write $rootimg_dir/opt/xcat/xcatpostinit: $!\n";
+    chmod(0755, "$rootimg_dir/opt/xcat/xcatpostinit");
+    File::Copy::copy("$postscripts_dir/xcatpostinit.service", "$rootimg_dir/etc/systemd/system/xcatpostinit.service")
+      or die "Error: cannot write $rootimg_dir/etc/systemd/system/xcatpostinit.service: $!\n";
+    my $wants = "$rootimg_dir/etc/systemd/system/multi-user.target.wants/xcatpostinit.service";
+    unlink($wants);
+    symlink('../xcatpostinit.service', $wants) or die "Error: cannot link $wants: $!\n";
+    return 1;
 }
 
 # genimage moves the .bak files back, and a .bak that an interrupted run left holds the image's own file.
