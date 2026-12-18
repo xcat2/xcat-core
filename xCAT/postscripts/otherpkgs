@@ -630,12 +630,16 @@ if pmatch "$OSVER" "openeuler*"; then
     yumcmd=xcat_dnf_scoped
 fi
 
-# XCAT_RPM_TRUSTED_KEYS holds the RPM signing keys that the MN trusts.
+# XCAT_RPM_TRUSTED_KEYS_BASE64 holds the RPM signing keys that the MN trusts.
 mn_keys_file=
-if pmatch "$OSVER" "openeuler*" && [ -n "$OTHERPKGDIR_INTERNET" ] && [ -n "$XCAT_RPM_TRUSTED_KEYS" ]; then
+if pmatch "$OSVER" "openeuler*" && [ -n "$OTHERPKGDIR_INTERNET" ] && [ -n "$XCAT_RPM_TRUSTED_KEYS_BASE64" ]; then
     mn_keys_file=/etc/pki/rpm-gpg/RPM-GPG-KEY-xCAT-otherpkgs
     mkdir -p /etc/pki/rpm-gpg
-    printf '%s\n' "$XCAT_RPM_TRUSTED_KEYS" > "$mn_keys_file"
+    if ! printf '%s' "$XCAT_RPM_TRUSTED_KEYS_BASE64" | base64 -d > "$mn_keys_file"; then
+        echo "otherpkgs: cannot decode XCAT_RPM_TRUSTED_KEYS_BASE64" >&2
+        rm -f "$mn_keys_file"
+        mn_keys_file=
+    fi
 fi
 
 

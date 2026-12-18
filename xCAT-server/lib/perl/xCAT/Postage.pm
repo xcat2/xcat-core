@@ -21,6 +21,7 @@ use xCAT::Zone;
 
 use Data::Dumper;
 use File::Basename;
+use MIME::Base64 qw(encode_base64);
 use Socket;
 use strict;
 
@@ -260,7 +261,7 @@ sub defer_syncfiles_to_postboot {
         $otherpkgdir - linuximage.otherpkgdir of the node osimage
         $read_keys   - code reference that returns the armored keys
     Returns:
-        The mypostscript lines that export XCAT_RPM_TRUSTED_KEYS, or ''
+        The mypostscript lines that export XCAT_RPM_TRUSTED_KEYS_BASE64, or ''
 
 =cut
 
@@ -272,8 +273,12 @@ sub otherpkgs_trusted_keys_export {
     return '' unless defined($otherpkgdir) && grep { /^http/ } split(/,/, $otherpkgdir);
 
     my $keys = $read_keys->();
-    return '' unless defined($keys) && length($keys) && $keys !~ /'/;
-    return "XCAT_RPM_TRUSTED_KEYS='$keys'\nexport XCAT_RPM_TRUSTED_KEYS\n";
+    return '' unless defined($keys) && length($keys);
+
+    # The node reads mypostscript through a filter that deletes empty lines.
+    # gpg needs the empty line after each armor header.
+    my $encoded = encode_base64($keys, '');
+    return "XCAT_RPM_TRUSTED_KEYS_BASE64='$encoded'\nexport XCAT_RPM_TRUSTED_KEYS_BASE64\n";
 }
 
 sub rpm_trusted_keys {
