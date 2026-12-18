@@ -56,10 +56,11 @@ use FindBin qw($Bin);
 use lib "$Bin/build-utils/lib";
 use XCAT::BuildUtils qw(git_revision source_date_epoch sh sh_or_die usage buildinfo_text
     build_sources_base prepare_build_sources_dir remove_build_sources_dir share_build_sources_dir
-    sweep_build_sources_dirs stage_xcat_probe_sources stage_xcatsn_templates
+    sweep_build_sources_dirs stage_xcat_probe_sources stage_xcatsn_templates create_source_archive
                         stage_genesis_base_sources
                         write_script read_line targetarch_from_target
                         openeuler_build_target openeuler_repo_subdir
+                        openeuler_repo_url xcat_release_repo_text
                         package_skip_reason
                         mock_config_text acquire_lock_dir
                         start_build_worker detach_build_workers);
@@ -241,8 +242,8 @@ if (@cli_targets) {
 my $native_subdir = openeuler_repo_subdir($opts{targets}->[0]);
 usage(message => "openEuler repositories must retain their release and architecture; use dist/<target>/rpms instead of --merge-core-repos")
     if defined($native_subdir) && $opts{merge_core_repos};
-$opts{repo_baseurl} //= "https://xcat.org/files/xcat/repos/yum/devel/xcat-core"
-    . (defined($native_subdir) ? "/$native_subdir" : '');
+$opts{repo_baseurl} //= openeuler_repo_url('devel', 'xcat-core', $opts{targets}->[0])
+    // "https://xcat.org/files/xcat/repos/yum/devel/xcat-core";
 
 # Release is derived from SOURCE_DATE_EPOCH (the git commit time), NOT wall-clock,
 # so identical sources -> identical Version-Release -> bit-reproducible packages
@@ -347,7 +348,7 @@ sub buildsources_genesis_base($) {
 }
 
 sub prepare_xcat_release_source_tar {
-    my ($subdir) = @_;
+    my ($target) = @_;
     my $staging_parent = tempdir("xcat-release-source.XXXXXX", TMPDIR => 1, CLEANUP => 1);
     my $staging_root = "$staging_parent/xCAT-release";
     my $source_tarball = "$SOURCES/xCAT-release-$VERSION.tar.gz";
@@ -356,19 +357,14 @@ sub prepare_xcat_release_source_tar {
         "Error staging xCAT-release sources");
     for my $repo (qw(xcat-core xcat-dep)) {
         my $path = "$staging_root/$repo.repo";
-        my $contents = read_text($path);
-        my $suffix = $repo eq 'xcat-dep' ? '/rh$releasever/$basearch' : '';
-        my $changed = $contents =~ s{^(baseurl=\S+/\Q$repo\E)\Q$suffix\E$}{$1/$subdir}mg;
-        die "Expected one bootstrap baseurl in $repo.repo\n" unless $changed == 1;
-        write_text($path, $contents);
+        write_text($path, xcat_release_repo_text(read_text($path), $repo, $target));
     }
 
     my ($archive_fh, $archive_path) = tempfile(
         ".xCAT-release-$VERSION.XXXXXX", DIR => $SOURCES, UNLINK => 1,
     );
     close $archive_fh;
-    sh_or_die(qq(tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="\@$SOURCE_DATE_EPOCH" --use-compress-program="gzip -n" -cf "$archive_path" -C "$staging_parent" xCAT-release),
-        "Error creating $source_tarball");
+    create_source_archive($staging_parent, 'xCAT-release', $archive_path, $SOURCE_DATE_EPOCH, $source_tarball);
     chmod 0644, $archive_path;
     rename $archive_path, $source_tarball;
 }
@@ -404,7 +400,7 @@ sub buildsources {
           cp xCATMN $SOURCES
 EOF
     } elsif ($pkg eq "xCAT-release" && defined(openeuler_repo_subdir($target))) {
-        prepare_xcat_release_source_tar(openeuler_repo_subdir($target));
+        prepare_xcat_release_source_tar($target);
     } elsif ($pkg eq "xCAT-genesis-scripts") {
       sh qq(tar --sort=name --owner=0 --group=0 --mtime="\@$SOURCE_DATE_EPOCH" -cjf "$SOURCES/$pkg.tar.bz2" $pkg);
     } elsif ($pkg eq "xCAT-genesis-base") {
@@ -990,6 +986,14 @@ sub main {
         if (@{$fips->{stale}}) {
             warn "$_\n" for @{$fips->{messages}};
             die "FATAL: generated FIPS policy is not current\n";
+        }
+    }
+
+    if (grep { $_ eq 'xCAT-server' } $opts{packages}->@*) {
+        my $netboot = XCAT::BuildUtils::sync_netboot_policy(root => $Bin, mode => 'check');
+        if (@{$netboot->{stale}}) {
+            warn "$_\n" for @{$netboot->{messages}};
+            die "FATAL: generated netboot policy is not current\n";
         }
     }
 

@@ -7,11 +7,13 @@ use strict;
 use warnings;
 
 use File::Temp qw(tempdir);
+use File::Slurper qw(read_binary);
 use FindBin;
+use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../perl-xCAT";
 use Test::More;
+use XCAT::Test::File qw(repo_path);
 
-my $repo = "$FindBin::Bin/../..";
 my $tftp = tempdir( CLEANUP => 1 );
 our %rows;
 
@@ -56,8 +58,8 @@ BEGIN {
 # xcatd loads the plugins from their files. SvrUtils loads them by module name, so xCAT_plugin names
 # the plugin directory of this checkout.
 my $inc = tempdir( CLEANUP => 1 );
-symlink( "$repo/xCAT-server/lib/xcat/plugins", "$inc/xCAT_plugin" ) or die "symlink: $!";
-unshift @INC, $inc, "$repo/xCAT-server/lib/perl", "$repo/perl-xCAT";
+symlink( repo_path('xCAT-server/lib/xcat/plugins'), "$inc/xCAT_plugin" ) or die "symlink: $!";
+unshift @INC, $inc, repo_path('xCAT-server/lib/perl'), repo_path('perl-xCAT');
 require xCAT_plugin::ipxe;
 require xCAT::SvrUtils;
 
@@ -81,9 +83,9 @@ sub nodeset {
 
 sub content {
     my ($path) = @_;
-    open( my $fh, '<', "$tftp/$path" ) or return;
-    local $/;
-    return <$fh>;
+    my $contents = eval { read_binary("$tftp/$path") };
+    return if $@;
+    return $contents;
 }
 
 my %linux = ( kernel => 'xcat/osimage/vmlinuz', initrd => 'xcat/osimage/initrd.img', kcmdline => 'quiet' );
@@ -118,15 +120,15 @@ is( xCAT::SvrUtils->get_nodeset_state( 'cn01', global_tab_hash => { noderes => {
     'install', 'and the state of one ipxe node' );
 
 # A node set to boot from its disk. UEFI firmware that runs a boot option which returns success
-# stops at its boot manager menu (UEFI 2.x, 3.1.1), so an iPXE that exits with 0 leaves the node
-# at "Please select boot device". A non-zero status makes the firmware try the next option.
+# stops at its boot manager menu (UEFI 2.x, 3.1.1), so the script never exits with 0. iPXE 2.0
+# boots the first local disk itself; a failure status is left only for a disk it cannot boot,
+# and then the firmware tries its next option.
 $rows{noderes}{cn04}  = { tftpdir => $tftp, netboot => 'ipxe' };
 $rows{chain}{cn04}    = { currstate => 'boot' };
 $rows{nodetype}{cn04} = { provmethod => 'install' };
 xCAT_plugin::ipxe->can('process_request')->(
     { command => ['nodeset'], node => ['cn04'], arg => ['boot'] }, sub { }, sub { return } );
-like( content('xcat/ipxe/nodes/cn04.uefi'), qr{^exit [1-9]\d*$}m,
-    'the UEFI script of a node booting its disk exits with a failure status' );
-unlike( content('xcat/ipxe/nodes/cn04.uefi'), qr{^exit$}m, '... and never with success' );
+is( content('xcat/ipxe/nodes/cn04.uefi'), "#!gpxe\n#boot\nsanboot --no-describe --drive 0x80 || exit 1\n",
+    'the UEFI script of an ipxe node booting its disk boots the first local disk, else exits with a failure' );
 
 done_testing();

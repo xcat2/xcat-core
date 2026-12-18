@@ -802,7 +802,7 @@ sub load_config_file {
     }
 
     while (my $line = <$fd>) {
-        $line =~ s/^\s+|#.+|\s+$//g;
+        $line = xCAT::Test::Conf::clean_line($line);
         next if (length($line) == 0);
 
         #Table name can not contain "_"

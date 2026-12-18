@@ -20,6 +20,31 @@ reader and the command can be measured without a database.
 
 #-------------------------------------------------------------------------------
 
+=head3 clean_line
+
+    Descriptions:
+        One line of an xcattest configuration file, without its comment and without the
+        whitespace around what is left.
+    Arguments:
+        $line - the raw line, with or without its newline
+    Returns:
+        the cleaned line, or the empty string when nothing is left
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub clean_line {
+    my ($line) = @_;
+    return '' unless defined $line;
+    # Remove the comment first. Trimmed in one pass with it, #.+ kept a bare '#', and the space
+    # before an inline comment stayed at the end of the value.
+    $line =~ s/#.*//s;
+    $line =~ s/^\s+|\s+$//g;
+    return $line;
+}
+
+#-------------------------------------------------------------------------------
+
 =head3 object_attr
 
     Descriptions:

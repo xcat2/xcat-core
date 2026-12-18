@@ -122,9 +122,15 @@ Recommends: perl-Socket6
 # The openSUSE Minimal-VM image sets solver.onlyRequires = true in /etc/zypp/zypp.conf, so
 # zypper installs no recommended package. A recommendation leaves both modules absent, and
 # xCAT::IPMI and the dhcp, nodestat and credentials plugins then take no IPv6 branch at all.
+# Leap 16 ships no IO::Socket::INET6.
+%if 0%{?suse_version} >= 1600
+Requires: perl(Socket6)
+Recommends: perl(IO::Socket::INET6)
+%else
 %if 0%{?suse_version}
 Requires: perl(Socket6)
 Requires: perl(IO::Socket::INET6)
+%endif
 %endif
 
 %if %fsm
@@ -139,7 +145,7 @@ Requires: perl-IO-Tty perl-Crypt-SSLeay make httpd
 Requires: perl-xCAT   = 4:%{version}-%{release}
 Requires: xCAT-client = 4:%{version}-%{release}
 
-%if 0%{?rhel} >= 8 || 0%{?fedora}
+%if 0%{?rhel} >= 8 || 0%{?fedora} || 0%{?suse_version} >= 1600
 Requires: (xCAT-selinux = 4:%{version}-%{release} if selinux-policy-targeted)
 %endif
 
@@ -182,6 +188,7 @@ mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/image_data
 mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/scripts
 mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/sles
 mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/rh
+mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/ubuntu
 mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/scripts/Mellanox
 mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/devicetype
 mkdir -p $RPM_BUILD_ROOT/%{prefix}/share/xcat/hamn
@@ -255,6 +262,7 @@ ln -sf kvm $RPM_BUILD_ROOT/%{prefix}/share/xcat/cons/mic
 cp -r share/xcat/ib/scripts/* $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/scripts
 cp share/xcat/ib/netboot/sles/* $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/sles
 cp share/xcat/ib/netboot/rh/* $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/rh
+cp share/xcat/ib/netboot/ubuntu/* $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/ubuntu
 cp -r share/xcat/devicetype/* $RPM_BUILD_ROOT/%{prefix}/share/xcat/devicetype
 ln -sf Jun $RPM_BUILD_ROOT/%{prefix}/share/xcat/devicetype/EthSwitch/Juniper
 
@@ -262,6 +270,7 @@ chmod 755 $RPM_BUILD_ROOT/%{prefix}/share/xcat/cons/*
 chmod 755 $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/scripts/*
 chmod 755 $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/sles/*
 chmod 755 $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/rh/*
+chmod 755 $RPM_BUILD_ROOT/%{prefix}/share/xcat/ib/netboot/ubuntu/*
 
 cp lib/xcat/plugins/* $RPM_BUILD_ROOT/%{prefix}/lib/perl/xCAT_plugin
 chmod 644 $RPM_BUILD_ROOT/%{prefix}/lib/perl/xCAT_plugin/*

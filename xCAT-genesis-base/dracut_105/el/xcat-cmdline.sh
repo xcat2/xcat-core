@@ -6,6 +6,15 @@ netroot=xcat
 # The image ships the C.UTF-8 locale only. tmux refuses to start under the C locale.
 export LC_ALL=C.UTF-8
 
+# The x86_64 network drivers to load, one name per line, from a modules.dep file.
+# xen-netfront is left out: the hook loads it quietly before this list, and outside a Xen
+# guest a second modprobe prints "could not insert 'xen_netfront': No such device".
+xcat_x86_net_modules() {
+    grep -vE 'tunnel|ieee|ifb|bond|dummy|fjes|hv_netvsc|ntb_netdev|xen-netfront|hdlc_fr|dlci' "$1" |
+        awk -F: '$1 ~ /kernel\/drivers\/net/ {print $1}' |
+        sed -e 's/\.ko.*//' -e 's/.*\///'
+}
+
 # tmux exits when the image carries no UTF-8 locale. doxcat is the whole of Genesis, so it
 # must run whether or not the multiplexer starts. Prints tmux or direct.
 xcat_console_mode() {
@@ -15,6 +24,13 @@ xcat_console_mode() {
     else
         echo direct
     fi
+}
+
+# Run doxcat in the tmux session doxcat, or attach to that session when it exists. The caller
+# loops, so a person who leaves the session gets it back. attach-session before the session
+# exists writes "can't find session" to the console; new-session -A does not.
+xcat_doxcat_session() {
+    tmux new-session -A -s doxcat doxcat
 }
 clear
 echo PS1="'"'[xCAT Genesis running on \H \w]\$ '"'" > /.bashrc
@@ -99,15 +115,13 @@ elif [[ ${ARCH} =~ x86_64 ]]; then
     KERVER=`uname -r`
     # Xen guests require xen-netfront for the paravirtual NIC.
     modprobe xen-netfront 2>/dev/null || :
-    for line in `cat /lib/modules/$KERVER/modules.dep |grep -vE 'tunnel|ieee|ifb|bond|dummy|fjes|hv_netvsc|ntb_netdev|hdlc_fr|dlci'| awk -F: '{print \$1}' | sed -e "s/\(.*\)\.ko.*/\1/"`; do
-        if [[ $line =~ "kernel/drivers/net" ]]; then
-            modprobe `basename $line`
-        fi
+    for mod in $(xcat_x86_net_modules /lib/modules/$KERVER/modules.dep); do
+        modprobe $mod
     done
 fi
 
 if [ "$XCAT_CONSOLE_MODE" = "tmux" ]; then
-    while :; do tmux attach-session -t doxcat || tmux new-session -s doxcat doxcat; done
+    while :; do xcat_doxcat_session; done
 else
     while :; do doxcat; sleep 5; done
 fi

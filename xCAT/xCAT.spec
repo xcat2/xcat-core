@@ -63,6 +63,7 @@ Requires: xCAT-probe  = 4:%{version}-%{release}
 # RPM 4.11 does not recognize weak dependency tags.
 %if 0%{?fedora} || 0%{?rhel} >= 8 || 0%{?suse_version} >= 1500
 Recommends: xCAT-genesis-openembedded-x86_64
+Recommends: xCAT-genesis-openembedded-aarch64
 Recommends: xCAT-genesis-openembedded-ppc64le
 Recommends: xCAT-genesis-openembedded-riscv64
 Recommends: xCAT-genesis-openembedded-s390x
@@ -72,7 +73,13 @@ Recommends: xCAT-genesis-openembedded-s390x
 Requires: rsync
 
 %ifos linux
-Requires: httpd nfs-utils nmap bind perl(CGI)
+Requires: httpd nfs-utils bind perl(CGI)
+# Leap 16 ships no nmap. nodestat runs without it.
+%if 0%{?suse_version} >= 1600
+Recommends: nmap
+%else
+Requires: nmap
+%endif
 # on RHEL7, need to specify it explicitly
 Requires: net-tools
 Requires: /usr/bin/killall

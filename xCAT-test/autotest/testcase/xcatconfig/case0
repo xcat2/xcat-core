@@ -97,12 +97,30 @@ end
 start:xcatconfig_c
 description:To regenerate cretials
 label:mn_only
-#step1:backup: /etc/xcat/ca /etc/xcat/cert
+#step1:backup: /etc/xcat/ca /etc/xcat/cert, and every copy of the credentials that xcatconfig -c writes
 cmd:cp -r /etc/xcat/ca /etc/xcat/cabak;cp -r /etc/xcat/cert /etc/xcat/certbak
+#The archive holds the CA and other private keys: keep it in a directory only root can read.
+#mkdir fails when an earlier run left a backup behind. That backup can be the only good copy, so keep it.
+#The marker is outside $B, so a marker that an earlier run left in $B cannot pass for this run.
+cmd:#!/bin/bash
+set -e
+umask 077
+B=/root/xcatconfig_c.bak
+rm -f /root/xcatconfig_c.ok
+mkdir -m 0700 $B
+cd /
+paths="etc/xcat/ca etc/xcat/cert root/.xcat install/postscripts/ca install/postscripts/_xcat"
+if test -d home/conserver/.xcat; then paths="$paths home/conserver/.xcat"; fi
+echo $paths > $B/paths
+tar -cpf $B/cred.tar $paths
+tar -tf $B/cred.tar > /dev/null
+touch /root/xcatconfig_c.ok
+check:rc==0
 cmd: service goconserver status
 cmd:service conserver status
 #step2:run command and check the output
-cmd:xcatconfig  -c 2>&1 | tee /tmp/xcatconfig.test
+#A failed check does not stop the case. Regenerate the credentials only when the backup is complete.
+cmd:test -f /root/xcatconfig_c.ok && xcatconfig  -c 2>&1 | tee /tmp/xcatconfig.test
 check:rc==0
 cmd:grep -iE "fail|error" /tmp/xcatconfig.test
 check:rc!=0
@@ -119,6 +137,31 @@ check:rc!=0
 cmd:rm -rf /tmp/xcatconfig.test
 check:rc==0
 cmd:rm -rf /etc/xcat/cabak /etc/xcat/certbak
+check:rc==0
+#A service node keeps trusting the old CA, so every hierarchical command after this case fails with
+#"certificate verify failed". Put the old credentials back and restart xcatd to load them.
+#Extract into the backup directory first. A live directory is replaced only when its copy is there.
+#mv keeps the admin_home_t label of /root, and httpd cannot serve /install/postscripts/ca with it.
+cmd:#!/bin/bash
+set -e
+umask 077
+B=/root/xcatconfig_c.bak
+test -f /root/xcatconfig_c.ok
+rm -rf $B/new
+mkdir -m 0700 $B/new
+tar -xpf $B/cred.tar -C $B/new
+for p in $(cat $B/paths); do test -e $B/new/$p; done
+cd /
+for p in $(cat $B/paths); do rm -rf $p; mv $B/new/$p $p; done
+if selinuxenabled 2>/dev/null; then restorecon -R $(cat $B/paths); fi
+touch $B/restored
+check:rc==0
+#Keep the archive until xcatd answers with the restored credentials. EL10 has no service command.
+cmd:#!/bin/bash
+set -e
+if command -v systemctl > /dev/null; then systemctl restart xcatd; else service xcatd restart; fi
+lsdef -t site -o clustersite -i master
+if test -f /root/xcatconfig_c.ok && test -f /root/xcatconfig_c.bak/restored; then rm -rf /root/xcatconfig_c.bak /root/xcatconfig_c.ok; fi
 check:rc==0
 cmd:#!/bin/bash
 rc=0
@@ -145,10 +188,6 @@ elif service conserver status;then
     fi 
 fi
 exit $rc
-check:rc==0
-cmd:if lsdef service > /dev/null 2>&1; then updatenode service -P servicenode;fi
-check:rc==0
-cmd:if lsdef service > /dev/null 2>&1; then rpower $$CN stat;fi
 check:rc==0
 end
 

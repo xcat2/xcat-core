@@ -4,35 +4,31 @@ use warnings;
 use Cwd qw(abs_path);
 use File::Copy qw(copy);
 use File::Path qw(make_path);
+use File::Slurper qw(read_binary write_binary);
 use File::Temp qw(tempdir);
 use FindBin;
+use lib "$FindBin::Bin/../lib";
+use XCAT::Test::File qw(repo_path);
 use Test::More;
 
 plan skip_all => 'requires Linux root and mount/network namespaces' unless $^O eq 'linux' && $> == 0;
 plan skip_all => 'namespaces unavailable' if system('unshare -mn -- true >/dev/null 2>&1');
 plan skip_all => 'requires native rsyslogd, systemctl, systemd-detect-virt and chroot'
     if system('command -v rsyslogd systemctl systemd-detect-virt chroot >/dev/null');
-my $source = $ENV{XCAT_SYSLOG_SOURCE_ROOT} || abs_path("$FindBin::Bin/../..");
+my $source = $ENV{XCAT_SYSLOG_SOURCE_ROOT} || repo_path('.');
 my $tmp = tempdir(DIR => '/var/tmp', CLEANUP => !$ENV{XCAT_SYSLOG_KEEP});
 diag("fixtures: $tmp") if $ENV{XCAT_SYSLOG_KEEP};
 make_path("$tmp/bin");
-sub write_file {
-    my ($path, $text) = @_;
-    open(my $fh, '>', $path) or die "$path: $!";
-    print {$fh} $text;
-    close($fh) or die "$path: $!";
-}
+symlink(abs_path('/usr/bin/awk'), "$tmp/bin/awk") or die $!;
 sub read_file {
     my ($path) = @_;
     return '' unless -f $path;
-    open(my $fh, '<', $path) or die "$path: $!";
-    local $/;
-    return <$fh> // '';
+    return scalar read_binary($path);
 }
 for my $name (qw(syslog xcatlib.sh)) {
     copy("$source/xCAT/postscripts/$name", "$tmp/bin/$name") or die $!;
 }
-write_file("$tmp/bin/systemctl", <<'SH');
+write_binary("$tmp/bin/systemctl", <<'SH');
 #!/bin/bash
 printf '%s\n' "$*" >> "/evidence/services-$XCAT_SYSLOG_PHASE.log"
 /usr/bin/systemctl "$@" > "/evidence/systemctl-$XCAT_SYSLOG_PHASE.log" 2>&1
@@ -41,11 +37,11 @@ echo "$rc" > "/evidence/systemctl-$XCAT_SYSLOG_PHASE.rc"
 cat "/evidence/systemctl-$XCAT_SYSLOG_PHASE.log"
 exit "$rc"
 SH
-write_file("$tmp/bin/logger", <<'SH');
+write_binary("$tmp/bin/logger", <<'SH');
 #!/bin/bash
 printf '%s\n' "$*" >> /evidence/logger.log
 SH
-write_file("$tmp/bin/run", <<'SH');
+write_binary("$tmp/bin/run", <<'SH');
 #!/bin/bash
 set -eu
 mount --make-rprivate /
@@ -88,9 +84,9 @@ for my $case (['mn', 0], ['snlocal', 0], ['snforward', 0], ['cn', 0], ['mn', 1],
     make_path("$fixture/evidence", map { "$fixture/root/$_" }
         qw(usr bin sbin lib lib64 postscripts evidence proc dev run tmp etc/rsyslog.d var/log var/lib/rsyslog));
     copy('/etc/ld.so.cache', "$fixture/root/etc/ld.so.cache") or die $!;
-    write_file("$fixture/root/etc/os-release", "ID=openEuler\n");
-    write_file("$fixture/root/etc/xCATMN", '') if $role eq 'mn';
-    write_file("$fixture/root/etc/rsyslog.conf", $minimal . ($invalid ? "invalid_rsyslog_directive()\n" : ''));
+    write_binary("$fixture/root/etc/os-release", "ID=openEuler\n");
+    write_binary("$fixture/root/etc/xCATMN", '') if $role eq 'mn';
+    write_binary("$fixture/root/etc/rsyslog.conf", $minimal . ($invalid ? "invalid_rsyslog_directive()\n" : ''));
     local %ENV = (%ENV, XCAT_SYSLOG_FIXTURE => $fixture, XCAT_SYSLOG_BIN => "$tmp/bin",
         OSVER => ($ENV{XCAT_SYSLOG_OSVER} || 'openeuler24.03'), NTYPE => ($role =~ /^sn/ ? 'service' : 'compute'),
         SVLOGLOCAL => ($role eq 'snlocal' ? 1 : 0), MASTER => '127.0.0.1:1514', SYSLOG => '');

@@ -3663,7 +3663,8 @@ sub dhcpd_sysconfig_uses_interface_key
         $os_version .= ".$os_minor";
     }
 
-    if (   $os_family =~ /(sles|opensuse[-_]?leap|leap)/i
+    # Leap 42 declares ID=opensuse, Leap 15 declares ID=opensuse-leap.
+    if (   $os_family =~ /(sles|opensuse|leap)/i
         && xCAT::Utils->version_cmp( $os_version, '11' ) >= 0) {
         return 1;
     }
@@ -5954,21 +5955,18 @@ sub isc_dhcp6_subnet_statements
     my $cfg = $args{config} || {};
     my @lines;
 
+    # DHCPv6 has no domain-name option. dhcpd6 does not send the DHCPv4 domain-name and
+    # domain-search, so the search list goes in option 24, as in the Kea subnet.
     my $netdomain = $cfg->{domain} || $args{site_domain};
-    $netdomain = '' unless defined $netdomain;
-    push @lines, "    option domain-name \"" . $netdomain . "\";\n";
-
-    if ($args{domain_search} and $cfg->{domain}) {
-
-        # We want something like "option domain-search "foo.com", "bar.com";"
-        my $domainstring = qq~"$cfg->{domain}"~;
-        foreach my $dom (@{ $args{alldomains} || [] }) {
-            chomp $dom;
-            if ($dom ne $cfg->{domain}) {
-                $domainstring .= qq~, "$dom"~;
+    if ($args{domain_search} and $netdomain) {
+        my $domainstring = qq~"$netdomain"~;
+        if ($cfg->{domain}) {
+            foreach my $dom (@{ $args{alldomains} || [] }) {
+                chomp $dom;
+                $domainstring .= qq~, "$dom"~ if $dom ne $netdomain;
             }
         }
-        push @lines, "    option domain-search  $domainstring;\n";
+        push @lines, "    option dhcp6.domain-search $domainstring;\n";
     }
 
     my $nsstatement = isc_dhcp6_nameserver_statement($args{net}, $cfg->{nameservers});
@@ -6139,11 +6137,11 @@ sub isc_ddns_zone_statements
     my $forward = $args{ddnsdomain} ? "$args{ddnsdomain}." : $args{domain};
     return () unless $forward;
 
-    # "primary <server>; key <name>;" is one statement in two halves. A zone
-    # written without it names a zone dhcpd cannot reach.
     my @key_line;
-    @key_line = ("       primary $args{server}; key $args{key_name}; \n")
-      if $args{server} && $args{key_name};
+    if ($args{server} && $args{key_name}) {
+        my $primary = xCAT::NetworkUtils->isIpv6addr($args{server}) ? 'primary6' : 'primary';
+        @key_line = ("       $primary $args{server}; key $args{key_name}; \n");
+    }
 
     my @lines;
     push @lines, "    ddns-domainname \"$args{ddnsdomain}\";\n" if $args{ddnsdomain};
