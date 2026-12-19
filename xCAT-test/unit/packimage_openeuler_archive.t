@@ -42,7 +42,7 @@ for my $case (
     ['cpio', 'xz', 'xz'], ['tar', 'pigz', 'pigz'],
     ['cpio', '', 'xz'], ['tar', '', 'xz'],
     ['cpio', '', 'pigz'], ['tar', '', 'pigz'],
-    ['squashfs', 'find'], ['squashfs', 'cpio'], ['squashfs', 'mksquashfs'],
+    ['squashfs', 'find'], ['squashfs', 'tar'], ['squashfs', 'mksquashfs'],
     ['squashfs', ''],
 ) {
     my ($method, $failure, $compress) = @$case;
@@ -67,7 +67,11 @@ for my $case (
         osvers => 'openeuler24.03sp3', osarch => 'x86_64', profile => 'compute', provmethod => 'netboot' });
     $linux->setAttribs({ imagename => $name }, { rootimgdir => $dest });
     if ($failure) {
-        write_text("$dest/bin/$failure", "#!/bin/sh\nprintf 'injected archive failure\\n' >&2\nexit 29\n");
+        # The tar that writes the archive writes a complete stream and then fails, as on an
+        # unreadable file. The extracting tar of the squashfs staging pipe then succeeds.
+        my $only = $failure eq 'tar'
+          ? "case \" \$* \" in *' -cf '*) /usr/bin/tar \"\$@\" ;; *) exec /usr/bin/tar \"\$@\" ;; esac\n" : '';
+        write_text("$dest/bin/$failure", "#!/bin/sh\n${only}printf 'injected archive failure\\n' >&2\nexit 29\n");
         chmod 0755, "$dest/bin/$failure";
     }
     my $cwd = getcwd();
