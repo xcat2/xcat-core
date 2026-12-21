@@ -298,30 +298,16 @@ if [ -n "$OTHERPKGDIR" ]; then
         dirtype=${dir:0:4}
         if [ $dirtype = 'http' ]; then
             OTHERPKGDIR_INTERNET="${OTHERPKGDIR_INTERNET}${dir},"
-        else
-            OTHERPKGDIR_LOCAL=$dir
         fi
     done
-    OTHERPKGDIR=$OTHERPKGDIR_LOCAL
     IFS=$OLDIFS
 fi
 
 #OTHERPKGDIR is set only when the provmethod is the os image name
-#when it is not set, we need to figure it out here
-if [ -z "$OTHERPKGDIR" ]; then
-    if [ $mounted -eq 0 ]; then
-        OTHERPKGDIR="${NFSSERVER}:${HTTPPORT}$INSTALLDIR/post/otherpkgs/$OSVER/$ARCH"
-    else
-        OTHERPKGDIR="$INSTALLDIR/post/otherpkgs/$OSVER/$ARCH"
-    fi
-
-    if ( pmatch "$OSVER" "ubuntu*" ); then
-        OTHERPKGDIR=""
-    fi
-else
-    if [ $mounted -eq 0 ]; then
-	OTHERPKGDIR=${NFSSERVER}:${HTTPPORT}${OTHERPKGDIR}
-    fi
+#when it is not set, xcat_otherpkgs_local_dir supplies the default
+OTHERPKGDIR=$(xcat_otherpkgs_local_dir "$OTHERPKGDIR" "$INSTALLDIR" "$OSVER" "$ARCH")
+if [ -n "$OTHERPKGDIR" ] && [ $mounted -eq 0 ]; then
+    OTHERPKGDIR=${NFSSERVER}:${HTTPPORT}${OTHERPKGDIR}
 fi
 
 #########################
@@ -644,6 +630,18 @@ if pmatch "$OSVER" "openeuler*"; then
     yumcmd=xcat_dnf_scoped
 fi
 
+# XCAT_RPM_TRUSTED_KEYS_BASE64 holds the RPM signing keys that the MN trusts.
+mn_keys_file=
+if pmatch "$OSVER" "openeuler*" && [ -n "$OTHERPKGDIR_INTERNET" ] && [ -n "$XCAT_RPM_TRUSTED_KEYS_BASE64" ]; then
+    mn_keys_file=/etc/pki/rpm-gpg/RPM-GPG-KEY-xCAT-otherpkgs
+    mkdir -p /etc/pki/rpm-gpg
+    if ! printf '%s' "$XCAT_RPM_TRUSTED_KEYS_BASE64" | base64 -d > "$mn_keys_file"; then
+        echo "otherpkgs: cannot decode XCAT_RPM_TRUSTED_KEYS_BASE64" >&2
+        rm -f "$mn_keys_file"
+        mn_keys_file=
+    fi
+fi
+
 
 ###########
 
@@ -699,7 +697,7 @@ while [ $op_index -le $OTHERPKGS_INDEX ]; do
                 echo "name=xcat-otherpkgs$urlrepoindex" >> $REPOFILE
                 echo "baseurl=$url" >> $REPOFILE
                 echo "enabled=1" >> $REPOFILE
-                xcat_rpm_repository_policy "$OSVER" "${url%/}/repodata/repomd.xml.key" >> "$REPOFILE"
+                xcat_rpm_repository_policy "$OSVER" "$(xcat_otherpkgs_url_gpgkey "$OSVER" "$url" "$mn_keys_file")" >> "$REPOFILE"
 
             elif [ $hasapt -eq 1 ] ; then 
                 REPOFILE="$repo_base/xCAT-otherpkgs${urlrepoindex}.list"
@@ -763,6 +761,11 @@ while [ $op_index -le $OTHERPKGS_INDEX ]; do
         else
 	    fn=`basename $x`
 	    path=`dirname $x`
+            if [ -z "$OTHERPKGDIR" ] && [ $hasapt -eq 0 ]; then
+                # Only the otherpkgdir URL repositories can provide the package.
+                repo_pkgs="$repo_pkgs $fn"
+                continue
+            fi
 	    whole_path=$OTHERPKGDIR
             if [[ ! $OSVER =~ ^debian ]]; then
             #    echo "rhel package path"

@@ -21,6 +21,7 @@ use xCAT::Zone;
 
 use Data::Dumper;
 use File::Basename;
+use MIME::Base64 qw(encode_base64);
 use Socket;
 use strict;
 
@@ -247,6 +248,44 @@ sub defer_syncfiles_to_postboot {
     return ($postscripts, $postbootscripts);
 }
 
+#-------------------------------------------------------------------------------
+
+=head3 otherpkgs_trusted_keys_export
+
+    Descriptions:
+        Export the RPM signing keys that the MN trusts to an openEuler node
+        whose otherpkgdir lists a URL repository. otherpkgs gives these keys
+        to the URL repositories, as genimage does for an image.
+    Arguments:
+        $os          - nodetype.os of the node
+        $otherpkgdir - linuximage.otherpkgdir of the node osimage
+        $read_keys   - code reference that returns the armored keys
+    Returns:
+        The mypostscript lines that export XCAT_RPM_TRUSTED_KEYS_BASE64, or ''
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub otherpkgs_trusted_keys_export {
+    my ($os, $otherpkgdir, $read_keys) = @_;
+
+    return '' unless defined($os) && $os =~ /^openeuler/i;
+    return '' unless defined($otherpkgdir) && grep { /^http/ } split(/,/, $otherpkgdir);
+
+    my $keys = $read_keys->();
+    return '' unless defined($keys) && length($keys);
+
+    # The node reads mypostscript through a filter that deletes empty lines.
+    # gpg needs the empty line after each armor header.
+    my $encoded = encode_base64($keys, '');
+    return "XCAT_RPM_TRUSTED_KEYS_BASE64='$encoded'\nexport XCAT_RPM_TRUSTED_KEYS_BASE64\n";
+}
+
+sub rpm_trusted_keys {
+    my $keys = `rpm -qa --qf '%{DESCRIPTION}\\n' 'gpg-pubkey*' 2>/dev/null`;
+    return $? ? '' : $keys;
+}
+
 sub makescript {
     my $nodes        = shift;
     my $nodesetstate = shift;
@@ -443,6 +482,9 @@ sub makescript {
     # get all the nodes' setstate
     my $nodes_setstate_hash = getNodesSetState($nodes);
 
+    my $trusted_keys;
+    my $read_trusted_keys = sub { $trusted_keys //= rpm_trusted_keys() };
+
     my $cfginfo_hash;
     my $cloudinfo_hash;
     $cfginfo_hash = getcfginfo();
@@ -598,7 +640,7 @@ sub makescript {
         }
 
         my $osimage_vars;
-        $osimage_vars = getImageitems_for_node($node, \%image_hash, $nodesetstate);
+        $osimage_vars = getImageitems_for_node($node, \%image_hash, $nodesetstate, $read_trusted_keys);
 
         ## network
         # for #NETWORK_FOR_DISKLESS_EXPORT#
@@ -1244,6 +1286,7 @@ sub getImageitems_for_node
     my $node         = shift;
     my $image_hash   = shift;
     my $nodesetstate = shift;
+    my $read_trusted_keys = shift;
 
     my $result;
 
@@ -1283,6 +1326,8 @@ sub getImageitems_for_node
                     $result .=
                       "OTHERPKGDIR='" . $ref1->{'otherpkgdir'} . "'\n";
                     $result .= "export OTHERPKGDIR\n";
+                    $result .= otherpkgs_trusted_keys_export($os, $ref1->{'otherpkgdir'}, $read_trusted_keys)
+                      if $read_trusted_keys;
                 }
             }
             if ($ref1->{'environvar'}){
