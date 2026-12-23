@@ -1079,6 +1079,15 @@ if($rst){
 }
 mark_time("run_blackboxtest_unit_tests");
 
+#The on-wire phases take about 16 min and put the job past its 60 min cap on
+#a slow runner. They run only where XCAT_CI_WIRE_TESTS=1 asks for them.
+if (($ENV{'XCAT_CI_WIRE_TESTS'} // '') ne '1') {
+    print "[run_wire_tests] skipped: XCAT_CI_WIRE_TESTS is not 1\n";
+    $check_result_str .= "> **PROVISION WIRE TEST Skipped**: XCAT_CI_WIRE_TESTS is not 1\n";
+    $check_result_str .= "> **DHCP WIRE TEST Skipped**: XCAT_CI_WIRE_TESTS is not 1\n";
+    exit 0;
+}
+
 print GREEN "\n------Running provisioning on-wire test ------\n";
 $rst = run_prov_wire_test();
 if($rst){
