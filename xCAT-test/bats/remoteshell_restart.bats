@@ -39,7 +39,7 @@ EOF
     sleep() { :; }
     sshd()
     {
-        printf '%s\n' start >>"$EVENT_LOG"
+        printf 'start%s\n' "${*:+ $*}" >>"$EVENT_LOG"
     }
 
     systemd-detect-virt()
@@ -101,10 +101,26 @@ run_wait_for_processes()
     [ "$(read_file_or_empty "$EVENT_LOG")" = $'kill -9 4321\npoll 4321 alive\npoll 4321 gone\nstart' ]
 }
 
-@test "remoteshell restart fallback starts sshd in the kickstart chroot of an EL node" {
+@test "remoteshell restart fallback starts sshd without PAM in the kickstart chroot of an EL node" {
     EVENT_LOG="${BATS_TEST_TMPDIR}/events.log"
     export EVENT_LOG
     OSVER=rhels9.4 IN_CHROOT=yes run run_restart_fallback
+    [ "$status" -eq 0 ]
+    [ "$(read_file_or_empty "$EVENT_LOG")" = $'kill -9 4321\npoll 4321 alive\npoll 4321 gone\nstart -o UsePAM=no' ]
+}
+
+@test "remoteshell restart fallback starts sshd without PAM in the kickstart chroot of an openEuler node" {
+    EVENT_LOG="${BATS_TEST_TMPDIR}/events.log"
+    export EVENT_LOG
+    OSVER=openeuler22.03sp4 IN_CHROOT=yes run run_restart_fallback
+    [ "$status" -eq 0 ]
+    [ "$(read_file_or_empty "$EVENT_LOG")" = $'kill -9 4321\npoll 4321 alive\npoll 4321 gone\nstart -o UsePAM=no' ]
+}
+
+@test "remoteshell restart fallback keeps PAM for sshd on a booted openEuler node" {
+    EVENT_LOG="${BATS_TEST_TMPDIR}/events.log"
+    export EVENT_LOG
+    OSVER=openeuler22.03sp4 IN_CHROOT=no run run_restart_fallback
     [ "$status" -eq 0 ]
     [ "$(read_file_or_empty "$EVENT_LOG")" = $'kill -9 4321\npoll 4321 alive\npoll 4321 gone\nstart' ]
 }

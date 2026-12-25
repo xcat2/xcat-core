@@ -1075,7 +1075,14 @@ function xcat_restart_sshd_after_failed_service_restart {
         kill -9 $PIDLIST
         xcat_wait_for_processes_to_exit "$PIDLIST"
     fi
-    $sshd_cmd
+
+    # In the kickstart chroot, pam_systemd of the target reaches the installer logind through
+    # the shared /run. The installer systemd then fails to start user@0.service.
+    if xcat_in_chroot; then
+        $sshd_cmd -o UsePAM=no
+    else
+        $sshd_cmd
+    fi
 }
 
 function xcat_decode_credentials {
