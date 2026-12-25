@@ -63,6 +63,18 @@ sub handled_commands {
       }
 }
 
+# The tar options that carry extended attributes (file capabilities, ACLs, SELinux labels), as far as the local tar supports them.
+sub tar_xattr_options {
+    my $option = '';
+    if (`tar --xattrs-include 2>&1` !~ /unrecognized/) {
+        $option .= " --xattrs --xattrs-include='*' ";
+    }
+    if (`tar --selinux 2>&1` !~ /unrecognized/) {
+        $option .= "--selinux ";
+    }
+    return $option;
+}
+
 #-------------------------------------------------------
 
 =head3  Process the command
@@ -83,14 +95,14 @@ sub process_request {
         @ARGV = @{$args};
     }
     if (scalar(@ARGV) == 0) {
-        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
+        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar|squashfs] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
         return 0;
     }
 
     my $osver;
     my $arch;
     my $profile;
-    my $method = 'cpio';
+    my $method;
     my $compress;
     my $exlistloc;
     my $syncfile;
@@ -126,7 +138,7 @@ sub process_request {
         return 0;
     }
     if ($help) {
-        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
+        $callback->({ info => ["Usage:\n   packimage [-m| --method=cpio|tar|squashfs] [-c| --compress=gzip|pigz|xz] [--nosyncfiles] <imagename>\n   packimage [-h| --help]\n   packimage [-v| --version]"] });
         return 0;
     }
 
@@ -593,6 +605,9 @@ sub process_request {
         $suffix = "gz";
     }
 
+    # A cpio newc archive cannot store extended attributes, so a node unpacks a rootimg without its
+    # file capabilities, ACLs and SELinux labels. Only a cpio archive gets a torrent.
+    $method = $dotorrent ? 'cpio' : 'tar' unless defined($method);
     unless (($method eq 'cpio') or ($method eq 'tar') or ($method eq 'squashfs')) {
         return $native_failure->("Invalid archive method '$method' requested");
     }
@@ -626,15 +641,7 @@ sub process_request {
         }
         $oldmask = umask 0077;
     } elsif ($method =~ /tar/) {
-        my $checkoption1 = `tar --xattrs-include 2>&1`;
-        my $checkoption2 = `tar --selinux 2>&1`;
-        my $option;
-        if ($checkoption1 !~ /unrecognized/) {
-            $option .= " --xattrs --xattrs-include='*' ";
-        }
-        if ($checkoption2 !~ /unrecognized/) {
-            $option .= "--selinux ";
-        }
+        my $option = tar_xattr_options();
         if (!$excludestr) {
             $excludestr = "find . -xdev -print0 | tar $option --no-recursion --use-compress-program=$compress --null -T - -cf $archive_output";
         } else {
@@ -645,7 +652,9 @@ sub process_request {
         $temppath = eval { mkdtemp("/tmp/packimage.$$.XXXXXXXX") }
           or return $native_failure->("Cannot create a staging directory: $@");
         chmod 0755, $temppath;
-        $excludestr = "cat $xcat_packimg_tmpfile|cpio -dump $temppath";
+        # cpio cannot copy extended attributes, so a tar pipe stages the tree to keep file capabilities, ACLs and SELinux labels for mksquashfs.
+        my $option = tar_xattr_options();
+        $excludestr = "cat $xcat_packimg_tmpfile|tar $option --no-recursion -T - -cf - |tar $option --numeric-owner -xpf - -C $temppath";
     }
     chdir("$rootimg_dir");
     my ($archive_rc, $outputmsg) = native_pack_command($excludestr);
