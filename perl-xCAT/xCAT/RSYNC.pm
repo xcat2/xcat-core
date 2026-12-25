@@ -69,6 +69,67 @@ if ($^O eq 'linux')
 
 #-----------------------------------------------------------------------
 
+=head3 synced_paths
+
+    Descriptions:
+        The paths on the destination that a synclist copy writes.
+    Arguments:
+        $dest - the destDir_srcFile hash of remote_copy_command
+    Returns:
+        the sorted list of destination paths
+
+=cut
+
+#-----------------------------------------------------------------------
+sub synced_paths
+{
+    my ($dest) = @_;
+    my %paths;
+    foreach my $dir (keys %{$dest}) {
+        foreach my $src (@{ $dest->{$dir}{'same_dest_name'} || [] }) {
+            (my $base = $src) =~ s{/+$}{};
+            $base =~ s{.*/}{};
+            $paths{"$dir/$base"} = 1 if length($base);
+        }
+        $paths{"$dir/$_"} = 1 foreach values %{ $dest->{$dir}{'diff_dest_name'} || {} };
+    }
+    return sort keys %paths;
+}
+
+#-----------------------------------------------------------------------
+
+=head3 relabel_line
+
+    Descriptions:
+        A shell line that gives the synced paths the SELinux context of their location.
+        rsync writes each file to a temporary name and renames it, so the file keeps the
+        context of the temporary name. A synced /etc/resolv.conf is then etc_t, not
+        net_conf_t, and NetworkManager cannot replace it. The line never changes the copy
+        status: a node without SELinux or without restorecon skips it.
+    Arguments:
+        $dest_user_host - [user@]host of the node, or undef for a copy on this host
+        $sudo           - true when the copy runs rsync with sudo
+        @paths          - the synced paths
+    Returns:
+        the line, or an empty string when there is no path
+
+=cut
+
+#-----------------------------------------------------------------------
+sub relabel_line
+{
+    my ($dest_user_host, $sudo, @paths) = @_;
+    return '' unless @paths;
+    my $prefix = $sudo ? 'sudo ' : '';
+    my $cmd = "if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled && command -v restorecon >/dev/null 2>&1; then "
+      . "${prefix}restorecon -R " . join(' ', map { "'$_'" } @paths) . "; fi; true";
+    return defined($dest_user_host)
+      ? "/usr/bin/ssh $dest_user_host \"$cmd\" >/dev/null 2>&1\n"
+      : "$cmd\n";
+}
+
+#-----------------------------------------------------------------------
+
 sub remote_copy_command
 {
     my ($class, $config, $exec_path, $localhost) = @_;
@@ -206,6 +267,14 @@ sub remote_copy_command
                 }
             }
 
+        }
+
+        # The script exits with the status of the last copy. Keep it across the relabel.
+        if ($^O ne 'aix' && $usersh == 0) {
+            print RSCYCCMDFILE "copy_status=\$?\n";
+            print RSCYCCMDFILE relabel_line(($localhost == 1 ? undef : $dest_user_host), $$config{'sudo'},
+                synced_paths($$config{'destDir_srcFile'}));
+            print RSCYCCMDFILE "exit \"\$copy_status\"\n";
         }
 
         #print RSCYCCMDFILE "/bin/rm -f $rsyncfile\n";
