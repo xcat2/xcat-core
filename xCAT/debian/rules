@@ -9,15 +9,16 @@
 # Uncomment this to turn on verbose mode.
 #export DH_VERBOSE=1
 
-build:
+build: prepare-bmcsetup
 	pwd
 
-clean:
+# dpkg-source exports the prepared postscript after this clean target.
+clean: prepare-bmcsetup
 	dh_testdir
 	dh_testroot
 	dh_clean -d
 
-install:
+install: prepare-bmcsetup
 	pwd
 	dh_testdir
 	dh_testroot
@@ -30,7 +31,7 @@ binary-indep: build install
 # We have nothing to do by default.
 
 # Build architecture-dependent files here.
-binary-arch:
+binary-arch: prepare-bmcsetup
 	pwd
 	export
 	dh_testdir
@@ -70,5 +71,12 @@ binary-arch:
 	dh_md5sums
 	dh_builddeb -- -Zgzip
 
+prepare-bmcsetup:
+	set -e; if [ -f ../xCAT-genesis-scripts/usr/bin/bmcsetup ]; then \
+	    sed 's/xcat\.genesis\.bmcsetup/bmcsetup/g' ../xCAT-genesis-scripts/usr/bin/bmcsetup > postscripts/bmcsetup; \
+	    chmod 755 postscripts/bmcsetup; \
+	fi
+	test -f postscripts/bmcsetup
+
 binary: binary-indep binary-arch
-.PHONY: build clean binary-indep binary-arch binary install configure
+.PHONY: build clean binary-indep binary-arch binary install configure prepare-bmcsetup
