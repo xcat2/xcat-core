@@ -695,20 +695,25 @@ sub setdestiny {
                 $bphash->{$_}->[0]->{initrd} = "xcat/$initrd";
                 $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
                   . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
-            } elsif (-r "$tftpdir/xcat/genesis.kernel.$arch") {
-                $failurenodes{$_} = 1;
-                xCAT::MsgUtils->report_node_error($callback, $_,
-                    "No readable Genesis initrd for $arch in $tftpdir/xcat.");
-            } elsif (-r "$tftpdir/xcat/nbk.$arch") {
+            } elsif (!-r "$tftpdir/xcat/genesis.kernel.$arch" && -r "$tftpdir/xcat/nbk.$arch") {
                 $bphash->{$_}->[0]->{kernel} = "xcat/nbk.$arch";
                 $bphash->{$_}->[0]->{initrd} = "xcat/nkfs.$arch.gz";
                 $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
                   . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport);
                 $callback->({ warning => ["No genesis.kernel.$arch file found. Defaulting to legacy nbk.$arch"]});
             } else {
+                my $error = -r "$tftpdir/xcat/genesis.kernel.$arch"
+                  ? "No readable Genesis initrd for $arch in $tftpdir/xcat."
+                  : "Could not find genesis.kernel.$arch or legacy nbk.$arch in $tftpdir/xcat.";
+                # Keeping the installer entry after a completed install can reinstall the node.
+                if ($options{after_install}) {
+                    my $warning = "$_: $error Booting from local disk after installation.";
+                    xCAT::MsgUtils->trace(0, 'W', $warning);
+                    $callback->({ warning => [$warning] });
+                    next;
+                }
                 $failurenodes{$_} = 1;
-                xCAT::MsgUtils->report_node_error($callback, $_,
-                    "Could not find genesis.kernel.$arch or legacy nbk.$arch in $tftpdir/xcat.");
+                xCAT::MsgUtils->report_node_error($callback, $_, $error);
             }
         }
 
@@ -867,6 +872,7 @@ sub nextdestiny {
         }
         my @chain = split /[,;]/, $ref->{currchain};
 
+        my $after_install = ($ref->{currstate} // '') =~ /^install(?:\s|$)/;
         $ref->{currstate} = shift @chain;
         $ref->{currchain} = join(',', @chain);
         unless ($ref->{currchain}) { #If we've gone off the end of the chain, have currchain stick
@@ -881,9 +887,9 @@ sub nextdestiny {
             $requ{arg} = \@items;
             $noupdate_flag = 1 if $enact;
         }
-        # Save both fields together only after the Genesis files pass validation.
+        # Let setdestiny save both fields together after validation.
         if (!$callnodeset && _is_genesis_state($requ{arg}[0])) {
-            setdestiny(\%requ, $flag + 1, next_chain => $ref->{currchain});
+            setdestiny(\%requ, $flag + 1, next_chain => $ref->{currchain}, after_install => $after_install);
             next;
         }
         $chaintab->setNodeAttribs($node, $ref);
