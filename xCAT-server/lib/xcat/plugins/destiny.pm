@@ -613,16 +613,18 @@ sub setdestiny {
         my @entries      = xCAT::TableUtils->get_site_attribute("master");
         my $master_entry = $entries[0];
         my $enthash      = $nodetype->getNodesAttribs(\@nodes, [qw(arch)]);
-        my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster)]);
+        my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster tftpdir)]);
+        my $site_tftpdir = xCAT::TableUtils->getTftpDir();
         foreach (@nodes) {
-            my $ent = $enthash->{$_}->[0]; #$nodetype->getNodeAttribs($_,[qw(arch)]);
-            unless ($ent and $ent->{arch}) {
+            my $type = $enthash->{$_}->[0];
+            unless ($type and $type->{arch}) {
                 $failurenodes{$_} = 1;
                 xCAT::MsgUtils->report_node_error($callback, $_, "No archictecture defined in nodetype table for the node.");
                 next;
             }
-            my $arch = _genesis_boot_arch($tftpdir, $ent->{arch});
-            my $ent = $resents->{$_}->[0]; #$restab->getNodeAttribs($_,[qw(xcatmaster)]);
+            my $ent = $resents->{$_}->[0];
+            my $tftpdir = ($ent && $ent->{tftpdir}) || $site_tftpdir;
+            my $arch = _genesis_boot_arch($tftpdir, $type->{arch});
             my $master;
             my $kcmdline = "quiet ";
 
