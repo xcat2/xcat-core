@@ -6,8 +6,9 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../perl-xCAT";
 use lib "$FindBin::Bin/../../xCAT-server/lib/perl";
+use Cwd qw(getcwd);
 use File::Path qw(make_path);
-use File::Slurper qw(write_text);
+use File::Slurper qw(read_text write_text);
 use File::Temp qw(tempdir);
 use Test::More;
 use XCAT::Test::File qw(repo_path);
@@ -137,5 +138,82 @@ ok(!exists $params->{cn6}, 'enact returns no boot files for the empty directory'
     is($params->{cn8}[0]{initrd}, 'xcat/genesis.fs.x86_64.gz', 'vSMP ignores the site directory');
     is($params->{cn2}[0]{initrd}, 'xcat/genesis.fs.x86_64.lzma', 'other nodes still use the site directory');
 }
+
+sub nodeset {
+    my ($loader, $state, @nodes) = @_;
+    my (@responses, %calls);
+    my $cwd = getcwd();
+    $loader->({ command => ['nodeset'], arg => [$state], node => \@nodes },
+        sub { push @responses, shift },
+        sub {
+            my ($request, $callback) = @_;
+            my $command = $request->{command}[0];
+            if ($command eq 'setdestiny') {
+                xCAT_plugin::destiny::process_request($request, $callback, sub { die 'unexpected subrequest' });
+            } else {
+                die "unexpected $command" unless $command =~ /^(?:runbeginpre|runendpre|makedhcp)$/;
+                push @{ $calls{$command} }, @{ $request->{node} };
+            }
+        });
+    chdir($cwd) or die $!;
+    return (\@responses, \%calls);
+}
+
+sub loader_case {
+    my ($method, $loader, $dir, $config, $bad_arch, $good_arch) = @_;
+    my ($bad, $good) = qw(192.0.2.11 192.0.2.12);
+    for my $node ($bad, $good) {
+        my $cpu = $node eq $bad ? $bad_arch : $good_arch;
+        boot_files($dir, "genesis.kernel.$cpu", "genesis.fs.$cpu.gz");
+        add_node($node, $cpu, $method eq 'vsmppxe' ? 'empty' : $dir);
+        $table{noderes}->setAttribs({ node => $node }, { netboot => $method });
+        $table{nodetype}->setAttribs({ node => $node },
+            { os => 'fedora', provmethod => 'netboot', profile => 'compute' });
+        $table{osimage}->setAttribs({ imagename => "fedora-$cpu-netboot-compute" }, { osvers => 'fedora30' });
+    }
+
+    my $path = "$root/$dir/$config";
+    my ($responses, $calls) = nodeset($loader, 'shell', $bad, $good);
+    like(read_text("$path/$good"), qr/destiny=shell/, 'initial boot file requests a shell');
+    my $original = read_text("$path/$bad");
+    unlink "$root/$dir/xcat/genesis.fs.$bad_arch.gz" or die $!;
+    ($responses, $calls) = nodeset($loader, 'standby', $bad, $good);
+    is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'reports only the failed node');
+    is(read_text("$path/$bad"), $original, 'the failed node keeps its boot file');
+    is(chain($bad)->{currstate}, 'shell', 'the failed node keeps its state');
+    is(chain($good)->{currstate}, 'standby', 'the healthy node advances');
+    like(read_text("$path/$good"), qr/destiny=standby/, 'its boot file advances too');
+    is_deeply($calls->{makedhcp}, [$good], 'only the healthy node reaches DHCP');
+    is_deeply($calls->{runendpre}, [$good], 'only the healthy node runs end prescripts');
+
+    ($responses, $calls) = nodeset($loader, 'standby', $bad);
+    ok(!exists $calls->{makedhcp} && !exists $calls->{runendpre}, 'no work follows an all-failed request');
+    boot_files($dir, "genesis.fs.$bad_arch.gz");
+    nodeset($loader, 'standby', $bad, $good);
+    like(read_text("$path/$bad"), qr/destiny=standby/, 'a retry updates the recovered node');
+    ($responses, $calls) = nodeset($loader, 'runimage', $bad, $good);
+    ok((grep { $_->{errorcode} && $_->{errorcode}[0] } @$responses), 'an invalid runimage request fails');
+    ok(!exists $calls->{makedhcp} && !exists $calls->{runendpre}, 'a global error stops the request');
+    like(read_text("$path/$good"), qr/destiny=standby/, 'a global error leaves the boot file alone');
+}
+
+$table{$_} = xCAT::Table->new($_, -create => 1) for qw(mac osimage);
+make_path("$root/power/yb/node");
+write_text("$root/$_/pxelinux.0", "loader\n") for qw(site vsmp);
+require xCAT_plugin::pxe;
+require xCAT_plugin::yaboot;
+subtest 'PXE' => sub {
+    loader_case('pxe', \&xCAT_plugin::pxe::process_request, 'site', 'pxelinux.cfg', 'x86', 'x86_64');
+};
+subtest 'yaboot' => sub {
+    loader_case('yaboot', \&xCAT_plugin::yaboot::process_request, 'power', 'etc', 'ppc64', 'ppc64le');
+};
+subtest 'vSMP' => sub {
+    xCAT::BootUtils->can('vsmp_tftpdir') or die 'cannot isolate the vSMP directory';
+    no warnings 'redefine';
+    local *xCAT::BootUtils::vsmp_tftpdir = sub { return "$root/vsmp"; };
+    require xCAT_plugin::vsmppxe;
+    loader_case('vsmppxe', \&xCAT_plugin::vsmppxe::process_request, 'vsmp', 'pxelinux.cfg', 'x86', 'x86_64');
+};
 
 done_testing();
