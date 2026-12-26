@@ -18,7 +18,9 @@ Rules
 #. Build the boot files in a staging directory inside the image directory.
    Create it with ``File::Temp->newdir`` in the image directory, so that each
    file moves into place with a ``rename`` on the same file system.
-#. Copy the kernel of the image with ``imgutils::copy_kernel``.
+#. Copy the kernel of the image with ``imgutils::copy_kernel``.  The SLES
+   builder uses ``imgutils::boot_kernel`` to search only ``/boot`` and keeps
+   the permissions of the published kernel when replacing it.
 #. Pack a ramdisk without dracut with ``imgutils::pack_initrd``.  It stops
    when any command of the ``find``, ``cpio`` and compression pipeline fails.
 #. Stop when a step fails: the kernel copy, dracut, the move of a ramdisk into
@@ -38,10 +40,10 @@ Scripts
 
 ``rh/genimage`` follows these rules.  It is the ``genimage`` of RHEL,
 AlmaLinux, Rocky Linux, CentOS, Oracle Linux, Scientific Linux, Fedora and
-openEuler.  ``ubuntu/genimage`` follows them, except that it does not take
-the image operation lock.
+openEuler.  ``ubuntu/genimage`` and ``sles/genimage`` also follow these
+rules.  SLES and openSUSE Leap use ``sles/genimage``.
 
-The ``sles``, ``suse``, ``debian`` and ``fedora12`` scripts still write the
+The ``suse``, ``debian`` and ``fedora12`` scripts still write the
 kernel and the ramdisks directly into the image directory.
 
 Tests
@@ -51,7 +53,9 @@ Tests
 ``xCAT-test/unit/imgutils_staged_boot_files.t`` cover the ``imgutils``
 functions.  ``xCAT-test/native/openeuler_genimage_bootfiles.t`` runs
 ``rh/genimage --onlyinitrd`` for openEuler and EL images, with a failure in
-each step.
+each step.  ``xCAT-test/native/genimage_rootimg_helpers.t`` checks that
+``sles/genimage --onlyinitrd`` leaves the previous boot files and markers
+in place on failure, with and without dracut.
 
 A change to the boot file steps of a ``genimage`` script also needs a
 ``geninitrd`` run on a real image with a failed dracut.  After the run, the
