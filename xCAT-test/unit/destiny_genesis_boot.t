@@ -156,7 +156,7 @@ sub dispatch_nodeset {
             if ($command eq 'setdestiny') {
                 xCAT_plugin::destiny::process_request($request, $callback, sub { die 'unexpected subrequest' });
             } else {
-                die "unexpected $command" unless $command =~ /^(?:runbeginpre|runendpre|makedhcp)$/;
+                die "unexpected $command" unless $command =~ /^(?:runbeginpre|runendpre|makedhcp|rsetboot)$/;
                 push @{ $calls{$command} }, @{ $request->{node} };
                 push @{ $calls{end_actions} }, $request->{arg}[0] if $command eq 'runendpre';
             }
@@ -308,6 +308,27 @@ subtest 'vSMP' => sub {
     local *xCAT::BootUtils::vsmp_tftpdir = sub { return "$root/vsmp"; };
     require xCAT_plugin::vsmppxe;
     loader_case('vsmppxe', \&xCAT_plugin::vsmppxe::process_request, 'vsmp', 'pxelinux.cfg', 'x86', 'x86_64');
+};
+
+subtest 'Petitboot' => sub {
+    require xCAT_plugin::petitboot;
+    my $node = '192.0.2.14';
+    add_node($node, 'ppc64le', 'petit');
+    $table{noderes}->setAttribs({ node => $node }, { netboot => 'petitboot' });
+    my $loader = \&xCAT_plugin::petitboot::process_request;
+    my $entry = "$root/petit/petitboot/$node";
+    boot_files('petit', qw(genesis.kernel.ppc64le genesis.fs.ppc64le.gz));
+    nodeset($loader, 'shell', $node);
+    like(read_text($entry), qr{^\s*kernel\s+http://\S+/xcat/genesis\.kernel\.ppc64le$}m,
+        'a selected kernel has a network URL');
+
+    unlink "$root/petit/xcat/genesis.fs.ppc64le.gz" or die $!;
+    write_text($entry, "kernel previous-installer\n");
+    $table{chain}->setAttribs({ node => $node }, { currstate => 'install', currchain => 'shell,boot' });
+    my ($responses, $calls) = nodeset($loader, 'next', $node);
+    is_deeply($calls->{rsetboot}, [$node], 'the completed install resets the boot device');
+    is_deeply([node_errors($responses)], [], 'the completed install can boot locally');
+    unlike(read_text($entry), qr/^\s*(?:kernel|initrd)\s/m, 'local boot leaves no network image directives');
 };
 
 done_testing();
