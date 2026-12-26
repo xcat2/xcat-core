@@ -613,7 +613,7 @@ sub setdestiny {
         my @entries      = xCAT::TableUtils->get_site_attribute("master");
         my $master_entry = $entries[0];
         my $enthash      = $nodetype->getNodesAttribs(\@nodes, [qw(arch)]);
-        my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster tftpdir)]);
+        my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster tftpdir netboot)]);
         my $site_tftpdir = xCAT::TableUtils->getTftpDir();
         foreach (@nodes) {
             my $type = $enthash->{$_}->[0];
@@ -624,6 +624,10 @@ sub setdestiny {
             }
             my $ent = $resents->{$_}->[0];
             my $tftpdir = ($ent && $ent->{tftpdir}) || $site_tftpdir;
+            # vsmppxe serves all nodes through the same xcat symlink.
+            if ($ent && ($ent->{netboot} // '') eq 'vsmppxe') {
+                $tftpdir = xCAT::BootUtils::vsmp_tftpdir();
+            }
             my $arch = _genesis_boot_arch($tftpdir, $type->{arch});
             my $master;
             my $kcmdline = "quiet ";

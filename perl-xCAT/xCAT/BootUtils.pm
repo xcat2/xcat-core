@@ -10,6 +10,10 @@ use xCAT::Table;
 
 our @EXPORT_OK = qw(find_genesis_boot_files grub2_kernel_commands);
 
+sub vsmp_tftpdir {
+    return '/tftpboot/vsmp';
+}
+
 sub find_genesis_boot_files {
     my ($tftpdir, $arch) = @_;
     return unless defined($arch) && $arch =~ /\A[A-Za-z0-9_]+\z/;

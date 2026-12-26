@@ -11,8 +11,9 @@ use Getopt::Long;
 use xCAT::MsgUtils;
 use xCAT::ServiceNodeUtils;
 use xCAT::TableUtils;
+use xCAT::BootUtils;
 my $dhcpconf = "/etc/dhcpd.conf";
-my $tftpdir  = "/tftpboot/vsmp";
+my $tftpdir  = xCAT::BootUtils::vsmp_tftpdir();
 
 #my $dhcpver = 3;
 
