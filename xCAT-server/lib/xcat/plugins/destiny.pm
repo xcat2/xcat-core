@@ -234,10 +234,11 @@ sub setdestiny {
                 push @{ $nodestates{$state} }, $_;
             }
         }
+        my %installed = map { $_ => 1 } @{ $req->{_completed_install} || [] };
         foreach (keys %nodestates) {
             $req->{arg}->[0] = $_;
             $req->{node} = $nodestates{$_};
-            setdestiny($req, 30, noupdate => 1);
+            setdestiny($req, 30, noupdate => 1, installed => \%installed);
         }
         return;
     } elsif ($state eq "next") {
@@ -586,6 +587,7 @@ sub setdestiny {
         }
     } elsif (_is_genesis_state($state)) {
 
+        my $installed = $options{installed} || {};
         my $image_error;
         if ($state =~ /^runimage/) {         # try to check the existence of the image for runimage
 
@@ -616,7 +618,7 @@ sub setdestiny {
                 }
             }
             if ($image_error) {
-                unless (defined $options{next_chain}) {
+                unless (defined $options{next_chain} || grep { $installed->{$_} } @nodes) {
                     $callback->({ error => $image_error, errorcode => [1], errorabort => [1] });
                     return;
                 }
@@ -642,7 +644,7 @@ sub setdestiny {
         my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster tftpdir netboot)]);
         my $site_tftpdir = xCAT::TableUtils->getTftpDir();
         foreach (@nodes) {
-            my $after_install = $options{after_install};
+            my $after_install = $installed->{$_};
             if ($image_error) {
                 _genesis_error($_, $image_error, $after_install);
                 next;
@@ -854,6 +856,7 @@ sub nextdestiny {
     my $node;
     my $noupdate_flag = 0;
     my @enactnodes;
+    my @installed;
     $chaintab = xCAT::Table->new('chain');
     my $chainents = $chaintab->getNodesAttribs(\@nodes, [qw(currstate currchain chain)]);
     foreach $node (@nodes) {
@@ -903,12 +906,19 @@ sub nextdestiny {
             $noupdate_flag = 1 if $enact;
         }
         # Let setdestiny save both fields together after validation.
-        if (!$callnodeset && _is_genesis_state($requ{arg}[0])) {
-            setdestiny(\%requ, $flag + 1, next_chain => $ref->{currchain}, after_install => $after_install);
+        my $genesis = _is_genesis_state($requ{arg}[0]);
+        if (!$callnodeset && $genesis) {
+            setdestiny(\%requ, $flag + 1, next_chain => $ref->{currchain}, installed => { $node => $after_install });
             next;
         }
         $chaintab->setNodeAttribs($node, $ref);
-        setdestiny(\%requ, $flag + 1, defer_boot_check => $callnodeset);
+        if ($callnodeset && $after_install && $genesis) {
+            # The loader checks the image after the chain no longer identifies the installer.
+            push @installed, $node;
+            getdestiny($flag + 2, [$node]);
+        } else {
+            setdestiny(\%requ, $flag + 1, defer_boot_check => $callnodeset);
+        }
         push @enactnodes, $node if $enact;
     }
 
@@ -922,9 +932,9 @@ sub nextdestiny {
         {
             $args = ['enact'];
         }
-        $subreq->({ command => ['nodeset'],
-                node => \@enactnodes,
-                arg  => $args });
+        my $enact = { command => ['nodeset'], node => \@enactnodes, arg => $args };
+        $enact->{_completed_install} = \@installed if @installed;
+        $subreq->($enact);
     }
 
 }

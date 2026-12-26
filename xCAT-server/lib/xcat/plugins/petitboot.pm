@@ -675,6 +675,7 @@ sub process_request {
         $sub_req->({ command => ['setdestiny'],
                 node     => \@nodes,
                 inittime => [$inittime],
+                _completed_install => $request->{_completed_install},
                 arg      => \@args,
                 bootparams => \%bphash},
                 \&pass_along);
