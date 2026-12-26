@@ -153,6 +153,7 @@ sub nodeset {
             } else {
                 die "unexpected $command" unless $command =~ /^(?:runbeginpre|runendpre|makedhcp)$/;
                 push @{ $calls{$command} }, @{ $request->{node} };
+                push @{ $calls{end_actions} }, $request->{arg}[0] if $command eq 'runendpre';
             }
         });
     chdir($cwd) or die $!;
@@ -176,6 +177,9 @@ sub loader_case {
     my ($responses, $calls) = nodeset($loader, 'shell', $bad, $good);
     like(read_text("$path/$good"), qr/destiny=shell/, 'initial boot file requests a shell');
     my $original = read_text("$path/$bad");
+    ($responses, $calls) = nodeset($loader, 'enact', $bad, $good);
+    is_deeply($calls->{end_actions}, ['enact'], 'a saved shell state does not select shell prescripts');
+
     unlink "$root/$dir/xcat/genesis.fs.$bad_arch.gz" or die $!;
     ($responses, $calls) = nodeset($loader, 'standby', $bad, $good);
     is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'reports only the failed node');
@@ -185,6 +189,10 @@ sub loader_case {
     like(read_text("$path/$good"), qr/destiny=standby/, 'its boot file advances too');
     is_deeply($calls->{makedhcp}, [$good], 'only the healthy node reaches DHCP');
     is_deeply($calls->{runendpre}, [$good], 'only the healthy node runs end prescripts');
+
+    ($responses, $calls) = nodeset($loader, 'enact', $bad, $good);
+    is_deeply($calls->{runendpre}, [$good], 'enact runs end prescripts only for the healthy node');
+    is_deeply($calls->{end_actions}, ['enact'], 'neither saved state replaces the requested action');
 
     ($responses, $calls) = nodeset($loader, 'standby', $bad);
     ok(!exists $calls->{makedhcp} && !exists $calls->{runendpre}, 'no work follows an all-failed request');
