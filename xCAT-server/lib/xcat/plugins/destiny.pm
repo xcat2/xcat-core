@@ -141,9 +141,7 @@ sub relay_response {
 }
 
 sub setdestiny {
-    my $req      = shift;
-    my $flag     = shift;
-    my $noupdate = shift;
+    my ($req, $flag, %options) = @_;
     $chaintab = xCAT::Table->new('chain', -create => 1);
     my $bphash = $req->{bootparams};
 
@@ -221,7 +219,7 @@ sub setdestiny {
         foreach (keys %nodestates) {
             $req->{arg}->[0] = $_;
             $req->{node} = $nodestates{$_};
-            setdestiny($req, 30, 1); #ludicrous flag to denote no table updates can be inferred.
+            setdestiny($req, 30, noupdate => 1);
         }
         return;
     } elsif ($state eq "next") {
@@ -675,6 +673,9 @@ sub setdestiny {
                 $kcmdline .= " ";
             }
 
+            # A running Genesis node needs its next command, not the files for a new boot.
+            next if $options{from_chain};
+
             my $xcatdport = "3001";
             if (defined($port_entry)) {
                 $xcatdport = $port_entry;
@@ -762,7 +763,7 @@ sub setdestiny {
         }
     }
 
-    if ($noupdate) { return; }    #skip table manipulation if just doing 'enact'
+    if ($options{noupdate}) { return; }    #skip table manipulation if just doing 'enact'
     my $updates;
     foreach (@normalnodes) {
 
@@ -873,7 +874,7 @@ sub nextdestiny {
             $requ{arg} = \@items;
             $noupdate_flag = 1 if $enact;
         }
-        setdestiny(\%requ, $flag + 1);
+        setdestiny(\%requ, $flag + 1, from_chain => 1);
         push @enactnodes, $node if $enact;
     }
 
