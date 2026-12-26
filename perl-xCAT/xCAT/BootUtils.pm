@@ -73,6 +73,13 @@ sub set_node_destiny {
     return grep { $ready{$_} } @nodes;
 }
 
+# During enact the saved state, not the prescript action, determines DHCP eligibility.
+sub dhcp_nodes {
+    my ($action, $chain, @nodes) = @_;
+    return @nodes unless $action eq 'enact';
+    return grep { ($chain->{$_}[0]{currstate} // '') !~ /^offline(?:\s|$)/ } @nodes;
+}
+
 sub volatile_addkcmdline {
     my ($kcmdline) = @_;
 

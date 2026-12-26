@@ -528,7 +528,8 @@ sub process_request {
     if (!$inittime) { $inittime = 0; }
 
     #dhcp stuff -- inittime is set when xcatd on sn is started
-    unless (($args[0] eq 'stat') || ($inittime) || ($args[0] eq 'offline')) {
+    my @dhcpnodes = xCAT::BootUtils::dhcp_nodes($args[0], \%chainhash, @nodes);
+    if ($args[0] ne 'stat' && !$inittime && $args[0] ne 'offline' && @dhcpnodes) {
         my $do_dhcpsetup = 1;
 
         #my $sitetab = xCAT::Table->new('site');
@@ -546,11 +547,11 @@ sub process_request {
             if ($::PXE_request->{'_disparatetftp'}->[0]) { #reading hint from preprocess_command
                 xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue makedhcp request");
                 $sub_req->({ command => ['makedhcp'], arg => ['-l'],
-                        node => \@nodes }, $::PXE_callback);
+                        node => \@dhcpnodes }, $::PXE_callback);
             } else {
                 xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue makedhcp request");
                 $sub_req->({ command => ['makedhcp'],
-                        node => \@nodes }, $::PXE_callback);
+                        node => \@dhcpnodes }, $::PXE_callback);
             }
         }
 

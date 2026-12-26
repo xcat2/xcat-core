@@ -672,8 +672,8 @@ sub process_request {
         }
     }    # end of foreach node
 
-    my @normalnodeset = keys %normalnodes;
-    my @breaknetboot  = keys %breaknetbootnodes;
+    my @normalnodeset = xCAT::BootUtils::dhcp_nodes($args[0], $chainhash, keys %normalnodes);
+    my @breaknetboot  = xCAT::BootUtils::dhcp_nodes($args[0], $chainhash, keys %breaknetbootnodes);
 
     #print "yaboot:inittime=$inittime; normalnodeset=@normalnodeset; breaknetboot=@breaknetboot\n";
     my %osimagenodehash;
@@ -783,7 +783,7 @@ sub process_request {
     }    #end of foreach osimagenodehash
 
     #Don't bother to try dhcp binding changes if sub_req not passed, i.e. service node build time
-    unless (($args[0] eq 'stat') || ($inittime) || ($args[0] eq 'offline')) {
+    if ($args[0] ne 'stat' && !$inittime && $args[0] ne 'offline' && (@normalnodeset || @breaknetboot)) {
 
         #dhcp stuff
         my $do_dhcpsetup = 1;
