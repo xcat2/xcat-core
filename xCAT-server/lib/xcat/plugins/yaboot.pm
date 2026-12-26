@@ -5,6 +5,7 @@ use Sys::Syslog;
 use xCAT::Scope;
 use xCAT::Utils;
 use xCAT::TableUtils;
+use xCAT::BootUtils;
 use xCAT::ServiceNodeUtils;
 use xCAT::NetworkUtils;
 use xCAT::MsgUtils;
@@ -616,14 +617,14 @@ sub process_request {
     my %bphash;
     unless ($args[0] eq 'stat') {    # or $args[0] eq 'enact') {
         xCAT::MsgUtils->trace($verbose_on_off, "d", "yaboot: issue setdestiny request");
-        $sub_req->({ command => ['setdestiny'],
-                node     => \@nodes,
-                inittime => [$inittime],
-                arg      => \@args,
-                bootparams => \%bphash},
-                \&pass_along);
+        @nodes = xCAT::BootUtils::set_node_destiny($sub_req, \&pass_along, {
+            node       => \@nodes,
+            inittime   => [$inittime],
+            arg        => \@args,
+            bootparams => \%bphash,
+        });
+        return unless @nodes;
     }
-    if ($errored) { return; }
 
     my $chaintab = xCAT::Table->new('chain', -create => 1);
     my $chainhash = $chaintab->getNodesAttribs(\@nodes, ['currstate']);
@@ -897,7 +898,7 @@ sub process_request {
         } else { #nodeset did not distribute to the service node, here we need to let runednpre to distribute the nodes to their masters
             xCAT::MsgUtils->trace($verbose_on_off, "d", "yaboot: issue runendpre request");
             $sub_req->({ command => ['runendpre'],
-                    node => \@rnodes,
+                    node => \@nodes,
                     arg => [ $args[0] ] }, \&pass_along);
         }
         if ($errored) {

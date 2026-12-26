@@ -474,14 +474,14 @@ sub process_request {
     if (!$inittime) { $inittime = 0; }
     unless ($args[0] eq 'stat') {    # or $args[0] eq 'enact') {
         xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue setdestiny request");
-        $sub_req->({ command => ['setdestiny'],
-                node     => \@nodes,
-                inittime => [$inittime],
-                arg      => \@args,
-                bootparams => \%bphash
-                }, \&pass_along);
+        @nodes = xCAT::BootUtils::set_node_destiny($sub_req, \&pass_along, {
+            node       => \@nodes,
+            inittime   => [$inittime],
+            arg        => \@args,
+            bootparams => \%bphash,
+        });
+        return unless @nodes;
     }
-    if ($errored) { return; }
 
     #Time to actually configure the nodes, first extract database data with the scalable calls
     my $chaintab = xCAT::Table->new('chain');
@@ -611,7 +611,7 @@ sub process_request {
         } else { #nodeset did not distribute to the service node, here we need to let runednpre to distribute the nodes to their masters
             xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue runendpre request");
             $sub_req->({ command => ['runendpre'],
-                    node => \@rnodes,
+                    node => \@nodes,
                     arg => [ $args[0] ] }, \&pass_along);
         }
         if ($errored) {

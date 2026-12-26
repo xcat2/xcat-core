@@ -38,6 +38,41 @@ sub find_genesis_boot_files {
     return ($kernel, $initrd);
 }
 
+sub _destiny_error {
+    my ($reply) = @_;
+    for my $key (qw(errorcode error)) {
+        my $value = $reply->{$key};
+        return 1 if ref($value) eq 'ARRAY' ? $value->[0] : $value;
+    }
+    return 0;
+}
+
+sub set_node_destiny {
+    my ($sub_req, $callback, $request) = @_;
+    my @nodes = @{ $request->{node} };
+    my %ready = map { $_ => 1 } @nodes;
+    my $abort;
+
+    $sub_req->({ %$request, command => ['setdestiny'] }, sub {
+        my ($reply) = @_;
+        return unless $reply;
+        $abort = 1 if $reply->{errorabort} || _destiny_error($reply);
+        for my $entry (@{ $reply->{node} || [] }) {
+            next unless _destiny_error($entry);
+            my $node = $entry->{name} && $entry->{name}[0];
+            if (defined($node) && exists $ready{$node}) {
+                $ready{$node} = 0;
+            } else {
+                $abort = 1;
+            }
+        }
+        $callback->($reply);
+    });
+
+    return if $abort;
+    return grep { $ready{$_} } @nodes;
+}
+
 sub volatile_addkcmdline {
     my ($kcmdline) = @_;
 
