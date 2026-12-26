@@ -236,6 +236,26 @@ sub loader_case {
             unlike($entry, qr/previous-installer/, "$node no longer boots the installer");
         }
     }
+
+    $table{chain}->setAttribs({ node => $bad }, { currstate => 'sysclone fedora-compute', currchain => 'shell,boot' });
+    write_text("$path/$bad", "KERNEL previous-clone\n");
+    ($responses, $calls) = nodeset($loader, 'next', $bad);
+    like(read_text("$path/$bad"), $local_boot, 'a completed clone does not start cloning again');
+
+    my $image = 'runimage=http://image.example.test/missing.tgz';
+    my $waiting = { currstate => 'discover', currchain => "$image,boot" };
+    $table{chain}->setAttribs({ node => $bad }, $waiting);
+    $table{chain}->setAttribs({ node => $good }, { currstate => 'install', currchain => "$image,boot" });
+    write_text("$path/$good", "KERNEL previous-installer\n");
+    {
+        no warnings 'redefine';
+        local *xCAT::Utils::runcmd = sub { return ('404 Not Found') };
+        ($responses, $calls) = nodeset($loader, 'next', $good, $bad);
+    }
+    is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'only discovery fails on an unavailable image');
+    is_deeply(chain($bad), $waiting, 'the failed image step is retryable');
+    is_deeply(chain($good), { currstate => $image, currchain => 'boot' }, 'the completed install advances');
+    like(read_text("$path/$good"), $local_boot, 'the unavailable image does not leave the installer active');
 }
 
 $table{$_} = xCAT::Table->new($_, -create => 1) for qw(mac osimage);
