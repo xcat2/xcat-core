@@ -15,6 +15,7 @@ use Sys::Syslog;
 use xCAT::GlobalDef;
 use xCAT::Table;
 use xCAT::NetworkUtils;
+use xCAT::BootUtils qw(find_genesis_boot_files);
 use xCAT::DHCP::BootPolicy;
 use xCAT::ConsolePolicy;
 use xCAT_monitoring::monitorctrl;
@@ -76,6 +77,7 @@ sub process_request {
     $request  = shift;
     $callback = shift;
     $subreq   = shift;
+    %failurenodes = ();
     if (not $::XCATSITEVALS{disablecredfilecheck} and xCAT::Utils->isMN()) {
         my $result = xCAT::TableUtils->checkCredFiles($callback);
     }
@@ -677,35 +679,26 @@ sub setdestiny {
             if (defined($port_entry)) {
                 $xcatdport = $port_entry;
             }
-            if (-r "$tftpdir/xcat/genesis.kernel.$arch") {
-                my $bestsuffix  = "lzma";
-                my $othersuffix = "gz";
-                if (-r "$tftpdir/xcat/genesis.fs.$arch.lzma" and -r "$tftpdir/xcat/genesis.fs.$arch.gz") {
-                    if (-C "$tftpdir/xcat/genesis.fs.$arch.lzma" > -C "$tftpdir/xcat/genesis.fs.$arch.gz") { #here, lzma is older for whatever reason
-                        $bestsuffix  = "gz";
-                        $othersuffix = "lzma";
-                    }
-                }
-                if (-r "$tftpdir/xcat/genesis.fs.$arch.$bestsuffix") {
-                    $bphash->{$_}->[0]->{kernel} = "xcat/genesis.kernel.$arch";
-                    $bphash->{$_}->[0]->{initrd} = "xcat/genesis.fs.$arch.$bestsuffix";
-                    $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd=" . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
-                } else {
-                    $bphash->{$_}->[0]->{kernel} = "xcat/genesis.kernel.$arch";
-                    $bphash->{$_}->[0]->{initrd} = "xcat/genesis.fs.$arch.$othersuffix";
-                    $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd=" . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
-                }
-            } else {    # genesis.kernel file is not there, assume 'legacy' environment
-                if (-r "$tftpdir/xcat/nbk.$arch") {
-                    $bphash->{$_}->[0]->{kernel} = "xcat/nbk.$arch";
-                    $bphash->{$_}->[0]->{initrd} = "xcat/nkfs.$arch.gz";
-                    $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
-                      . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport);
-                    $callback->({ warning => ["No genesis.kernel.$arch file found. Defaulting to legacy nbk.$arch"]});
-                } else { # can not find genesis.kernel or nbk file
-                    $callback->({ error => ["Could not find genesis.kernel.$arch or legacy nbk.$arch files"], errorcode => [1] });
-                    exit(1);
-                }
+            my ($kernel, $initrd) = find_genesis_boot_files($tftpdir, $arch);
+            if (defined $kernel) {
+                $bphash->{$_}->[0]->{kernel} = "xcat/$kernel";
+                $bphash->{$_}->[0]->{initrd} = "xcat/$initrd";
+                $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
+                  . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
+            } elsif (-r "$tftpdir/xcat/genesis.kernel.$arch") {
+                $failurenodes{$_} = 1;
+                xCAT::MsgUtils->report_node_error($callback, $_,
+                    "No readable Genesis initrd for $arch in $tftpdir/xcat.");
+            } elsif (-r "$tftpdir/xcat/nbk.$arch") {
+                $bphash->{$_}->[0]->{kernel} = "xcat/nbk.$arch";
+                $bphash->{$_}->[0]->{initrd} = "xcat/nkfs.$arch.gz";
+                $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
+                  . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport);
+                $callback->({ warning => ["No genesis.kernel.$arch file found. Defaulting to legacy nbk.$arch"]});
+            } else {
+                $failurenodes{$_} = 1;
+                xCAT::MsgUtils->report_node_error($callback, $_,
+                    "Could not find genesis.kernel.$arch or legacy nbk.$arch in $tftpdir/xcat.");
             }
         }
 
