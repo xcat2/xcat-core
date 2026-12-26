@@ -66,6 +66,19 @@ sub _is_genesis_state {
     return $state eq 'shell' || $state eq 'standby' || $state =~ /^(?:runcmd|runimage)/;
 }
 
+sub _genesis_error {
+    my ($node, $error, $after_install) = @_;
+    # Keeping the installer entry after a completed install can reinstall the node.
+    if ($after_install) {
+        my $warning = "$node: $error Booting from local disk after installation.";
+        xCAT::MsgUtils->trace(0, 'W', $warning);
+        $callback->({ warning => [$warning] });
+        return;
+    }
+    $failurenodes{$node} = 1;
+    xCAT::MsgUtils->report_node_error($callback, $node, $error);
+}
+
 sub _genesis_boot_arch {
     my ($directory, $requested_arch) = @_;
     my $arch = $requested_arch eq 'ppc64el' ? 'ppc64le' : $requested_arch;
@@ -573,6 +586,7 @@ sub setdestiny {
         }
     } elsif (_is_genesis_state($state)) {
 
+        my $image_error;
         if ($state =~ /^runimage/) {         # try to check the existence of the image for runimage
 
             my @runimgcmds;
@@ -593,13 +607,20 @@ sub setdestiny {
                     my $cmd = "wget --spider --timeout 3 --tries=1 $path";
                     my @output = xCAT::Utils->runcmd("$cmd", -1);
                     unless (grep /^Remote file exists/, @output) {
-                        $callback->({ error => ["Cannot wget $path. Verify it's downloadable."], errorcode => [1], errorabort => [1]});
-                        return;
+                        $image_error = ["Cannot wget $path. Verify it's downloadable."];
+                        last;
                     }
                 } else {
-                    $callback->({ error => "An image path should be specified to runimage.", errorcode => [1], errorabort => [1] });
+                    $image_error = "An image path should be specified to runimage.";
+                    last;
+                }
+            }
+            if ($image_error) {
+                unless (defined $options{next_chain}) {
+                    $callback->({ error => $image_error, errorcode => [1], errorabort => [1] });
                     return;
                 }
+                $image_error = "The runimage file is unavailable." if ref $image_error;
             }
         }
 
@@ -621,10 +642,14 @@ sub setdestiny {
         my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster tftpdir netboot)]);
         my $site_tftpdir = xCAT::TableUtils->getTftpDir();
         foreach (@nodes) {
+            my $after_install = $options{after_install};
+            if ($image_error) {
+                _genesis_error($_, $image_error, $after_install);
+                next;
+            }
             my $type = $enthash->{$_}->[0];
             unless ($type and $type->{arch}) {
-                $failurenodes{$_} = 1;
-                xCAT::MsgUtils->report_node_error($callback, $_, "No archictecture defined in nodetype table for the node.");
+                _genesis_error($_, "No architecture defined in nodetype table for the node.", $after_install);
                 next;
             }
             my $ent = $resents->{$_}->[0];
@@ -659,8 +684,7 @@ sub setdestiny {
                 }
             }
             unless ($master) {
-                xCAT::MsgUtils->report_node_error($callback, $_, "No master in site table nor noderes table for the node.");
-                $failurenodes{$_} = 1;
+                _genesis_error($_, "No master in site table nor noderes table for the node.", $after_install);
                 next;
             }
 
@@ -672,8 +696,7 @@ sub setdestiny {
 
                 #$ent = $nodehm->getNodeAttribs($_,['serialspeed']);
                 unless ($ent and defined($ent->{serialspeed})) {
-                    xCAT::MsgUtils->report_node_error($callback, $_, "serialport defined, but no serialspeed for this node in nodehm table");
-                    $failurenodes{$_} = 1;
+                    _genesis_error($_, "serialport defined, but no serialspeed for this node in nodehm table.", $after_install);
                     next;
                 }
                 $kcmdline .= "," . $ent->{serialspeed};
@@ -705,15 +728,7 @@ sub setdestiny {
                 my $error = -r "$tftpdir/xcat/genesis.kernel.$arch"
                   ? "No readable Genesis initrd for $arch in $tftpdir/xcat."
                   : "Could not find genesis.kernel.$arch or legacy nbk.$arch in $tftpdir/xcat.";
-                # Keeping the installer entry after a completed install can reinstall the node.
-                if ($options{after_install}) {
-                    my $warning = "$_: $error Booting from local disk after installation.";
-                    xCAT::MsgUtils->trace(0, 'W', $warning);
-                    $callback->({ warning => [$warning] });
-                    next;
-                }
-                $failurenodes{$_} = 1;
-                xCAT::MsgUtils->report_node_error($callback, $_, $error);
+                _genesis_error($_, $error, $after_install);
             }
         }
 
@@ -872,7 +887,7 @@ sub nextdestiny {
         }
         my @chain = split /[,;]/, $ref->{currchain};
 
-        my $after_install = ($ref->{currstate} // '') =~ /^install(?:\s|$)/;
+        my $after_install = ($ref->{currstate} // '') =~ /^(?:install|sysclone)(?:\s|$)/;
         $ref->{currstate} = shift @chain;
         $ref->{currchain} = join(',', @chain);
         unless ($ref->{currchain}) { #If we've gone off the end of the chain, have currchain stick
