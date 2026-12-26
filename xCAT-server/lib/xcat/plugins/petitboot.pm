@@ -499,6 +499,11 @@ sub preprocess_request {
 }
 
 
+sub _node_summary {
+    my ($nodes) = @_;
+    return @$nodes > 20 ? join(" ", @$nodes[0..19]) . " ..." : join(" ", @$nodes);
+}
+
 sub process_request {
     $request    = shift;
     $callback   = shift;
@@ -598,13 +603,8 @@ sub process_request {
         @nodes = keys %preparednodes;
     }
 
-    my $str_node = '';
-    my $total = $#nodes;
-    if ($total > 20) {
-        $str_node = join(" ", @nodes[0..19]) . " ...";
-    } else {
-        $str_node = join(" ", @nodes);
-    }
+    my $str_node = _node_summary(\@nodes);
+    my $total = scalar @nodes;
     xCAT::MsgUtils->trace($verbose_on_off, "d", "petitboot: [total=$total] nodes are $str_node");
 
     # Return directly if no nodes in the same network, need to report error on console if its managed nodes are not handled.
@@ -686,9 +686,10 @@ sub process_request {
     }
 
     # Fix the bug 4611: PowerNV stateful CN provision will hang at reboot stage#
-    if ($args[0] eq 'next') {
+    my @reset = grep { !exists $failurenodes{$_} } @nodes;
+    if ($args[0] eq 'next' && @reset) {
         $sub_req->({ command => ['rsetboot'],
-                node => \@nodes,
+                node => \@reset,
                 arg  => ['default'],
                 #workaround the bug 3026, to ignore it for openbmc
                 _xcat_ignore_flag => ['openbmc'],
@@ -696,7 +697,8 @@ sub process_request {
                 #this does not hurt anything for other plugins
                 environment => {XCAT_OPENBMC_DEVEL=>"YES"}
                 });
-        xCAT::MsgUtils->message("S", "xCAT: petitboot netboot: clear node(s): $str_node boot device setting.");
+        my $cleared = _node_summary(\@reset);
+        xCAT::MsgUtils->message("S", "xCAT: petitboot netboot: clear node(s): $cleared boot device setting.");
     }
 
     xCAT::MsgUtils->trace($verbose_on_off, "d", "petitboot: starting to handle configuration...");
