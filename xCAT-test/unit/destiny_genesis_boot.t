@@ -185,6 +185,16 @@ sub loader_case {
     ($responses, $calls) = nodeset($loader, 'enact', $bad, $good);
     is_deeply($calls->{end_actions}, ['enact'], 'a saved shell state does not select shell prescripts');
 
+    if ($method eq 'pxe' || $method eq 'yaboot') {
+        $table{chain}->setAttribs({ node => $bad }, { currstate => 'offline' });
+        ($responses, $calls) = nodeset($loader, 'enact', $bad);
+        ok(!exists $calls->{makedhcp}, 'an offline node does not trigger DHCP');
+        is_deeply($calls->{end_actions}, ['enact'], 'the offline state does not replace the end action');
+        ($responses, $calls) = nodeset($loader, 'enact', $bad, $good);
+        is_deeply($calls->{makedhcp}, [$good], 'only the online peer reaches DHCP during enact');
+        nodeset($loader, 'shell', $bad);
+    }
+
     unlink "$root/$dir/xcat/genesis.fs.$bad_arch.gz" or die $!;
     ($responses, $calls) = nodeset($loader, 'standby', $bad, $good);
     is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'reports only the failed node');
