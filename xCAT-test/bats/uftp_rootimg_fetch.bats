@@ -261,6 +261,8 @@ not_received()
 
 @test 'a UFTP transfer puts the image in place' {
     ack start_in=0 timeout=5
+    # Keep status polls beyond the 5s timeout plus 2s grace so only the transfer URL is logged.
+    XCAT_UFTP_POLL=10
     run fetch
     [ "$status" -eq 0 ]
     received
