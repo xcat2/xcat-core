@@ -217,6 +217,25 @@ sub loader_case {
     ok((grep { $_->{errorcode} && $_->{errorcode}[0] } @$responses), 'an invalid runimage request fails');
     ok(!exists $calls->{makedhcp} && !exists $calls->{runendpre}, 'a global error stops the request');
     like(read_text("$path/$good"), qr/destiny=standby/, 'a global error leaves the boot file alone');
+
+    my $local_boot = $method eq 'yaboot' ? qr/^bye$/m : qr/^LOCALBOOT 0$/m;
+    for my $file ("genesis.fs.$bad_arch.gz", "genesis.kernel.$bad_arch") {
+        unlink "$root/$dir/xcat/$file" or die $!;
+        $table{chain}->setNodesAttribs([$bad, $good],
+            { currstate => 'install fedora-compute', currchain => 'runcmd=bmcsetup,boot' });
+        write_text("$path/$_", "KERNEL previous-installer\n") for ($bad, $good);
+        ($responses, $calls) = nodeset($loader, 'next', $bad, $good);
+        is_deeply([node_errors($responses)], [], "a missing $file does not block a completed install");
+        my @warnings = map { @{ $_->{warning} || [] } } @$responses;
+        is(scalar @warnings, 1, 'only the incomplete image needs a warning');
+        like($warnings[0], qr/\Q$bad\E.*Genesis.*local disk/i, 'the warning identifies the affected node');
+        for my $node ($bad, $good) {
+            is_deeply(chain($node), $advanced, "$node advances once after installation");
+            my $entry = read_text("$path/$node");
+            like($entry, $local_boot, "$node boots from local disk");
+            unlike($entry, qr/previous-installer/, "$node no longer boots the installer");
+        }
+    }
 }
 
 $table{$_} = xCAT::Table->new($_, -create => 1) for qw(mac osimage);
