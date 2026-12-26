@@ -188,6 +188,14 @@ sub loader_case {
 
     ($responses, $calls) = nodeset($loader, 'standby', $bad);
     ok(!exists $calls->{makedhcp} && !exists $calls->{runendpre}, 'no work follows an all-failed request');
+
+    $table{chain}->setNodesAttribs([$bad, $good], { currstate => 'discover', currchain => 'runcmd=bmcsetup,boot' });
+    ($responses, $calls) = nodeset($loader, 'next', $bad, $good);
+    is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'nodeset next checks the boot files');
+    is(read_text("$path/$bad"), $original, 'nodeset next keeps the boot file when the initrd is missing');
+    is_deeply($calls->{runendpre}, [$good], 'the installer can still advance the healthy node');
+    is_deeply(chain($good), { currstate => 'runcmd=bmcsetup', currchain => 'boot' }, 'next advances once');
+
     boot_files($dir, "genesis.fs.$bad_arch.gz");
     nodeset($loader, 'standby', $bad, $good);
     like(read_text("$path/$bad"), qr/destiny=standby/, 'a retry updates the recovered node');
