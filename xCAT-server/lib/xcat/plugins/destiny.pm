@@ -15,6 +15,7 @@ use Sys::Syslog;
 use xCAT::GlobalDef;
 use xCAT::Table;
 use xCAT::NetworkUtils;
+use xCAT::BootUtils qw(find_genesis_boot_files);
 use xCAT::DHCP::BootPolicy;
 use xCAT::ConsolePolicy;
 use xCAT_monitoring::monitorctrl;
@@ -60,6 +61,24 @@ sub handled_commands {
       }
 }
 
+sub _is_genesis_state {
+    my ($state) = @_;
+    return $state eq 'shell' || $state eq 'standby' || $state =~ /^(?:runcmd|runimage)/;
+}
+
+sub _genesis_error {
+    my ($node, $error, $after_install) = @_;
+    # Keeping the installer entry after a completed install can reinstall the node.
+    if ($after_install) {
+        my $warning = "$node: $error Booting from local disk after installation.";
+        xCAT::MsgUtils->trace(0, 'W', $warning);
+        $callback->({ warning => [$warning] });
+        return;
+    }
+    $failurenodes{$node} = 1;
+    xCAT::MsgUtils->report_node_error($callback, $node, $error);
+}
+
 sub _genesis_boot_arch {
     my ($directory, $requested_arch) = @_;
     my $arch = $requested_arch eq 'ppc64el' ? 'ppc64le' : $requested_arch;
@@ -76,6 +95,7 @@ sub process_request {
     $request  = shift;
     $callback = shift;
     $subreq   = shift;
+    %failurenodes = ();
     if (not $::XCATSITEVALS{disablecredfilecheck} and xCAT::Utils->isMN()) {
         my $result = xCAT::TableUtils->checkCredFiles($callback);
     }
@@ -139,9 +159,7 @@ sub relay_response {
 }
 
 sub setdestiny {
-    my $req      = shift;
-    my $flag     = shift;
-    my $noupdate = shift;
+    my ($req, $flag, %options) = @_;
     $chaintab = xCAT::Table->new('chain', -create => 1);
     my $bphash = $req->{bootparams};
 
@@ -216,10 +234,11 @@ sub setdestiny {
                 push @{ $nodestates{$state} }, $_;
             }
         }
+        my %installed = map { $_ => 1 } @{ $req->{_completed_install} || [] };
         foreach (keys %nodestates) {
             $req->{arg}->[0] = $_;
             $req->{node} = $nodestates{$_};
-            setdestiny($req, 30, 1); #ludicrous flag to denote no table updates can be inferred.
+            setdestiny($req, 30, noupdate => 1, installed => \%installed);
         }
         return;
     } elsif ($state eq "next") {
@@ -566,8 +585,10 @@ sub setdestiny {
                 xCAT_monitoring::monitorctrl::setNodeStatusAttributes(\%newnodestatus, 1);
             }
         }
-    } elsif ($state eq "shell" or $state eq "standby" or $state =~ /^runcmd/ or $state =~ /^runimage/) {
+    } elsif (_is_genesis_state($state)) {
 
+        my $installed = $options{installed} || {};
+        my $image_error;
         if ($state =~ /^runimage/) {         # try to check the existence of the image for runimage
 
             my @runimgcmds;
@@ -588,13 +609,20 @@ sub setdestiny {
                     my $cmd = "wget --spider --timeout 3 --tries=1 $path";
                     my @output = xCAT::Utils->runcmd("$cmd", -1);
                     unless (grep /^Remote file exists/, @output) {
-                        $callback->({ error => ["Cannot wget $path. Verify it's downloadable."], errorcode => [1], errorabort => [1]});
-                        return;
+                        $image_error = ["Cannot wget $path. Verify it's downloadable."];
+                        last;
                     }
                 } else {
-                    $callback->({ error => "An image path should be specified to runimage.", errorcode => [1], errorabort => [1] });
+                    $image_error = "An image path should be specified to runimage.";
+                    last;
+                }
+            }
+            if ($image_error) {
+                unless (defined $options{next_chain} || grep { $installed->{$_} } @nodes) {
+                    $callback->({ error => $image_error, errorcode => [1], errorabort => [1] });
                     return;
                 }
+                $image_error = "The runimage file is unavailable." if ref $image_error;
             }
         }
 
@@ -613,16 +641,26 @@ sub setdestiny {
         my @entries      = xCAT::TableUtils->get_site_attribute("master");
         my $master_entry = $entries[0];
         my $enthash      = $nodetype->getNodesAttribs(\@nodes, [qw(arch)]);
-        my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster)]);
+        my $resents      = $restab->getNodesAttribs(\@nodes, [qw(xcatmaster tftpdir netboot)]);
+        my $site_tftpdir = xCAT::TableUtils->getTftpDir();
         foreach (@nodes) {
-            my $ent = $enthash->{$_}->[0]; #$nodetype->getNodeAttribs($_,[qw(arch)]);
-            unless ($ent and $ent->{arch}) {
-                $failurenodes{$_} = 1;
-                xCAT::MsgUtils->report_node_error($callback, $_, "No archictecture defined in nodetype table for the node.");
+            my $after_install = $installed->{$_};
+            if ($image_error) {
+                _genesis_error($_, $image_error, $after_install);
                 next;
             }
-            my $arch = _genesis_boot_arch($tftpdir, $ent->{arch});
-            my $ent = $resents->{$_}->[0]; #$restab->getNodeAttribs($_,[qw(xcatmaster)]);
+            my $type = $enthash->{$_}->[0];
+            unless ($type and $type->{arch}) {
+                _genesis_error($_, "No architecture defined in nodetype table for the node.", $after_install);
+                next;
+            }
+            my $ent = $resents->{$_}->[0];
+            my $tftpdir = ($ent && $ent->{tftpdir}) || $site_tftpdir;
+            # vsmppxe serves all nodes through the same xcat symlink.
+            if ($ent && ($ent->{netboot} // '') eq 'vsmppxe') {
+                $tftpdir = xCAT::BootUtils::vsmp_tftpdir();
+            }
+            my $arch = _genesis_boot_arch($tftpdir, $type->{arch});
             my $master;
             my $kcmdline = "quiet ";
 
@@ -648,8 +686,7 @@ sub setdestiny {
                 }
             }
             unless ($master) {
-                xCAT::MsgUtils->report_node_error($callback, $_, "No master in site table nor noderes table for the node.");
-                $failurenodes{$_} = 1;
+                _genesis_error($_, "No master in site table nor noderes table for the node.", $after_install);
                 next;
             }
 
@@ -661,8 +698,7 @@ sub setdestiny {
 
                 #$ent = $nodehm->getNodeAttribs($_,['serialspeed']);
                 unless ($ent and defined($ent->{serialspeed})) {
-                    xCAT::MsgUtils->report_node_error($callback, $_, "serialport defined, but no serialspeed for this node in nodehm table");
-                    $failurenodes{$_} = 1;
+                    _genesis_error($_, "serialport defined, but no serialspeed for this node in nodehm table.", $after_install);
                     next;
                 }
                 $kcmdline .= "," . $ent->{serialspeed};
@@ -671,39 +707,30 @@ sub setdestiny {
                 $kcmdline .= " ";
             }
 
+            # A running Genesis node gets its command before nodeset enact checks the files.
+            next if $options{defer_boot_check};
+
             my $xcatdport = "3001";
             if (defined($port_entry)) {
                 $xcatdport = $port_entry;
             }
-            if (-r "$tftpdir/xcat/genesis.kernel.$arch") {
-                my $bestsuffix  = "lzma";
-                my $othersuffix = "gz";
-                if (-r "$tftpdir/xcat/genesis.fs.$arch.lzma" and -r "$tftpdir/xcat/genesis.fs.$arch.gz") {
-                    if (-C "$tftpdir/xcat/genesis.fs.$arch.lzma" > -C "$tftpdir/xcat/genesis.fs.$arch.gz") { #here, lzma is older for whatever reason
-                        $bestsuffix  = "gz";
-                        $othersuffix = "lzma";
-                    }
-                }
-                if (-r "$tftpdir/xcat/genesis.fs.$arch.$bestsuffix") {
-                    $bphash->{$_}->[0]->{kernel} = "xcat/genesis.kernel.$arch";
-                    $bphash->{$_}->[0]->{initrd} = "xcat/genesis.fs.$arch.$bestsuffix";
-                    $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd=" . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
-                } else {
-                    $bphash->{$_}->[0]->{kernel} = "xcat/genesis.kernel.$arch";
-                    $bphash->{$_}->[0]->{initrd} = "xcat/genesis.fs.$arch.$othersuffix";
-                    $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd=" . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
-                }
-            } else {    # genesis.kernel file is not there, assume 'legacy' environment
-                if (-r "$tftpdir/xcat/nbk.$arch") {
-                    $bphash->{$_}->[0]->{kernel} = "xcat/nbk.$arch";
-                    $bphash->{$_}->[0]->{initrd} = "xcat/nkfs.$arch.gz";
-                    $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
-                      . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport);
-                    $callback->({ warning => ["No genesis.kernel.$arch file found. Defaulting to legacy nbk.$arch"]});
-                } else { # can not find genesis.kernel or nbk file
-                    $callback->({ error => ["Could not find genesis.kernel.$arch or legacy nbk.$arch files"], errorcode => [1] });
-                    exit(1);
-                }
+            my ($kernel, $initrd) = find_genesis_boot_files($tftpdir, $arch);
+            if (defined $kernel) {
+                $bphash->{$_}->[0]->{kernel} = "xcat/$kernel";
+                $bphash->{$_}->[0]->{initrd} = "xcat/$initrd";
+                $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
+                  . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport) . " destiny=$state";
+            } elsif (!-r "$tftpdir/xcat/genesis.kernel.$arch" && -r "$tftpdir/xcat/nbk.$arch") {
+                $bphash->{$_}->[0]->{kernel} = "xcat/nbk.$arch";
+                $bphash->{$_}->[0]->{initrd} = "xcat/nkfs.$arch.gz";
+                $bphash->{$_}->[0]->{kcmdline} = $kcmdline . "xcatd="
+                  . xCAT::NetworkUtils::xcatd_cmdline_address($master, $xcatdport);
+                $callback->({ warning => ["No genesis.kernel.$arch file found. Defaulting to legacy nbk.$arch"]});
+            } else {
+                my $error = -r "$tftpdir/xcat/genesis.kernel.$arch"
+                  ? "No readable Genesis initrd for $arch in $tftpdir/xcat."
+                  : "Could not find genesis.kernel.$arch or legacy nbk.$arch in $tftpdir/xcat.";
+                _genesis_error($_, $error, $after_install);
             }
         }
 
@@ -767,7 +794,7 @@ sub setdestiny {
         }
     }
 
-    if ($noupdate) { return; }    #skip table manipulation if just doing 'enact'
+    if ($options{noupdate}) { return; }    #skip table manipulation if just doing 'enact'
     my $updates;
     foreach (@normalnodes) {
 
@@ -779,8 +806,8 @@ sub setdestiny {
 
         # if there are multiple actions in the state argument, set the rest of states (shift out the first one)
         # to chain.currchain so that the rest ones could be used by nextdestiny command
-        if ($reststates) {
-            $updates->{$_}->{'currchain'} = $reststates;
+        if ($reststates || defined $options{next_chain}) {
+            $updates->{$_}->{'currchain'} = $options{next_chain} // $reststates;
         }
     }
     $chaintab->setNodesAttribs($updates);
@@ -829,6 +856,7 @@ sub nextdestiny {
     my $node;
     my $noupdate_flag = 0;
     my @enactnodes;
+    my @installed;
     $chaintab = xCAT::Table->new('chain');
     my $chainents = $chaintab->getNodesAttribs(\@nodes, [qw(currstate currchain chain)]);
     foreach $node (@nodes) {
@@ -862,13 +890,12 @@ sub nextdestiny {
         }
         my @chain = split /[,;]/, $ref->{currchain};
 
+        my $after_install = ($ref->{currstate} // '') =~ /^(?:install|sysclone)(?:\s|$)/;
         $ref->{currstate} = shift @chain;
         $ref->{currchain} = join(',', @chain);
         unless ($ref->{currchain}) { #If we've gone off the end of the chain, have currchain stick
             $ref->{currchain} = $ref->{currstate};
         }
-        $chaintab->setNodeAttribs($node, $ref); #$ref is in a state to commit back to db
-
         my %requ;
         $requ{node} = [$node];
         $requ{arg}  = [ $ref->{currstate} ];
@@ -878,7 +905,20 @@ sub nextdestiny {
             $requ{arg} = \@items;
             $noupdate_flag = 1 if $enact;
         }
-        setdestiny(\%requ, $flag + 1);
+        # Let setdestiny save both fields together after validation.
+        my $genesis = _is_genesis_state($requ{arg}[0]);
+        if (!$callnodeset && $genesis) {
+            setdestiny(\%requ, $flag + 1, next_chain => $ref->{currchain}, installed => { $node => $after_install });
+            next;
+        }
+        $chaintab->setNodeAttribs($node, $ref);
+        if ($callnodeset && $after_install && $genesis) {
+            # The loader checks the image after the chain no longer identifies the installer.
+            push @installed, $node;
+            getdestiny($flag + 2, [$node]);
+        } else {
+            setdestiny(\%requ, $flag + 1, defer_boot_check => $callnodeset);
+        }
         push @enactnodes, $node if $enact;
     }
 
@@ -892,9 +932,9 @@ sub nextdestiny {
         {
             $args = ['enact'];
         }
-        $subreq->({ command => ['nodeset'],
-                node => \@enactnodes,
-                arg  => $args });
+        my $enact = { command => ['nodeset'], node => \@enactnodes, arg => $args };
+        $enact->{_completed_install} = \@installed if @installed;
+        $subreq->($enact);
     }
 
 }

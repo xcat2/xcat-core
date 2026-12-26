@@ -474,14 +474,15 @@ sub process_request {
     if (!$inittime) { $inittime = 0; }
     unless ($args[0] eq 'stat') {    # or $args[0] eq 'enact') {
         xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue setdestiny request");
-        $sub_req->({ command => ['setdestiny'],
-                node     => \@nodes,
-                inittime => [$inittime],
-                arg      => \@args,
-                bootparams => \%bphash
-                }, \&pass_along);
+        @nodes = xCAT::BootUtils::set_node_destiny($sub_req, \&pass_along, {
+            node       => \@nodes,
+            inittime   => [$inittime],
+            _completed_install => $::PXE_request->{_completed_install},
+            arg        => [@args],
+            bootparams => \%bphash,
+        });
+        return unless @nodes;
     }
-    if ($errored) { return; }
 
     #Time to actually configure the nodes, first extract database data with the scalable calls
     my $chaintab = xCAT::Table->new('chain');
@@ -527,7 +528,8 @@ sub process_request {
     if (!$inittime) { $inittime = 0; }
 
     #dhcp stuff -- inittime is set when xcatd on sn is started
-    unless (($args[0] eq 'stat') || ($inittime) || ($args[0] eq 'offline')) {
+    my @dhcpnodes = xCAT::BootUtils::dhcp_nodes($args[0], \%chainhash, @nodes);
+    if ($args[0] ne 'stat' && !$inittime && $args[0] ne 'offline' && @dhcpnodes) {
         my $do_dhcpsetup = 1;
 
         #my $sitetab = xCAT::Table->new('site');
@@ -545,11 +547,11 @@ sub process_request {
             if ($::PXE_request->{'_disparatetftp'}->[0]) { #reading hint from preprocess_command
                 xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue makedhcp request");
                 $sub_req->({ command => ['makedhcp'], arg => ['-l'],
-                        node => \@nodes }, $::PXE_callback);
+                        node => \@dhcpnodes }, $::PXE_callback);
             } else {
                 xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue makedhcp request");
                 $sub_req->({ command => ['makedhcp'],
-                        node => \@nodes }, $::PXE_callback);
+                        node => \@dhcpnodes }, $::PXE_callback);
             }
         }
 
@@ -611,7 +613,7 @@ sub process_request {
         } else { #nodeset did not distribute to the service node, here we need to let runednpre to distribute the nodes to their masters
             xCAT::MsgUtils->trace($verbose_on_off, "d", "pxe: issue runendpre request");
             $sub_req->({ command => ['runendpre'],
-                    node => \@rnodes,
+                    node => \@nodes,
                     arg => [ $args[0] ] }, \&pass_along);
         }
         if ($errored) {
