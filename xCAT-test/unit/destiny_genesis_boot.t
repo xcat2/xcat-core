@@ -50,6 +50,17 @@ sub set_destiny {
     return ($params, \@replies);
 }
 
+sub node_errors {
+    my ($replies) = @_;
+    my @nodes = map { @{ $_->{node} || [] } } @$replies;
+    return grep { $_->{errorcode} && $_->{errorcode}[0] } @nodes;
+}
+
+sub chain {
+    my ($node) = @_;
+    return $table{chain}->getNodeAttribs($node, [qw(currstate currchain)]);
+}
+
 boot_files('site', qw(genesis.kernel.x86_64 genesis.fs.x86_64.lzma));
 boot_files('custom', qw(genesis.kernel.x86_64 genesis.fs.x86_64.gz
                         genesis.kernel.ppc64le genesis.fs.ppc64le.gz));
@@ -69,5 +80,33 @@ is($params->{cn4}[0]{initrd}, 'xcat/nkfs.x86_64.gz', 'the legacy initrd stays in
 is($params->{cn4}[0]{kcmdline}, 'quiet xcatd=192.0.2.1:3001', 'legacy boot omits destiny');
 my @warnings = map { @{ $_->{warning} || [] } } @$replies;
 like(join("\n", @warnings), qr/legacy nbk\.x86_64/, 'warn about legacy boot');
+
+boot_files('partial', qw(genesis.kernel.x86_64 nbk.x86_64 nkfs.x86_64.gz));
+add_node('cn5', 'x86_64', 'partial');
+my $previous = { currstate => 'boot', currchain => 'install' };
+$table{chain}->setAttribs({ node => 'cn5' }, $previous);
+($params, $replies) = set_destiny('standby,boot', qw(cn1 cn5 cn2));
+my @errors = node_errors($replies);
+is_deeply([map { $_->{name}[0] } @errors], ['cn5'], 'only the node without an initrd fails');
+like($errors[0]{error}[0], qr{initrd.*x86_64.*\Q$root/partial/xcat\E}, 'the error identifies the missing image');
+ok(!exists $params->{cn5}, 'a Genesis kernel without an initrd does not select legacy files');
+is_deeply(chain('cn5'), $previous, 'the failed node keeps its state and chain');
+for my $node (qw(cn1 cn2)) {
+    is_deeply(chain($node), { currstate => 'standby', currchain => 'boot' },
+        "$node advances despite the incomplete image");
+    is($params->{$node}[0]{kcmdline}, 'quiet xcatd=192.0.2.1:3001 destiny=standby', "$node boots standby");
+}
+
+boot_files('partial', 'genesis.fs.x86_64.gz');
+($params, $replies) = set_destiny('shell,boot', 'cn5');
+is_deeply([node_errors($replies)], [], 'a retry clears the error');
+is($params->{cn5}[0]{initrd}, 'xcat/genesis.fs.x86_64.gz', 'a retry picks up the restored initrd');
+is_deeply(chain('cn5'), { currstate => 'shell', currchain => 'boot' }, 'the retry updates the chain');
+
+add_node('cn6', 'x86_64', 'empty');
+($params, $replies) = set_destiny('standby', qw(cn6 cn5));
+is_deeply([map { $_->{name}[0] } node_errors($replies)], ['cn6'], 'no kernel is a per-node error');
+ok(!exists $params->{cn6}, 'an empty node directory does not fall back to the site files');
+is(chain('cn5')->{currstate}, 'standby', 'a missing kernel does not stop the next node');
 
 done_testing();
