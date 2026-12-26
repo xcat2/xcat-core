@@ -10,6 +10,7 @@ URL=http://$SERVER:80//install/netboot/rhels9/x86_64/compute/$NAME
 setup()
 {
     command -v sha256sum >/dev/null || skip 'sha256sum is required'
+    : "${BATS_TEST_TMPDIR:?bats-core 1.4 or newer is required}"
     # Bats 1.5 can include a repeated slash that the receiver's working directory omits.
     FX="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fx"
     export FX
