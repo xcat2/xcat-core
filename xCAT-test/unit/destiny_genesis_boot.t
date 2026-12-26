@@ -197,14 +197,20 @@ sub loader_case {
     ($responses, $calls) = nodeset($loader, 'standby', $bad);
     ok(!exists $calls->{makedhcp} && !exists $calls->{runendpre}, 'no work follows an all-failed request');
 
-    $table{chain}->setNodesAttribs([$bad, $good], { currstate => 'discover', currchain => 'runcmd=bmcsetup,boot' });
+    my $pending = { currstate => 'discover', currchain => 'runcmd=bmcsetup,boot' };
+    my $advanced = { currstate => 'runcmd=bmcsetup', currchain => 'boot' };
+    $table{chain}->setNodesAttribs([$bad, $good], $pending);
     ($responses, $calls) = nodeset($loader, 'next', $bad, $good);
     is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'nodeset next checks the boot files');
     is(read_text("$path/$bad"), $original, 'nodeset next keeps the boot file when the initrd is missing');
-    is_deeply($calls->{runendpre}, [$good], 'the installer can still advance the healthy node');
-    is_deeply(chain($good), { currstate => 'runcmd=bmcsetup', currchain => 'boot' }, 'next advances once');
+    is_deeply(chain($bad), $pending, 'a failed next leaves the pending command in the chain');
+    is_deeply($calls->{runendpre}, [$good], 'next can still advance the healthy node');
+    is_deeply(chain($good), $advanced, 'next advances once');
 
     boot_files($dir, "genesis.fs.$bad_arch.gz");
+    ($responses, $calls) = nodeset($loader, 'next', $bad);
+    is_deeply([node_errors($responses)], [], 'next succeeds after restoring the initrd');
+    is_deeply(chain($bad), $advanced, 'retrying next does not skip the pending command');
     nodeset($loader, 'standby', $bad, $good);
     like(read_text("$path/$bad"), qr/destiny=standby/, 'a retry updates the recovered node');
     ($responses, $calls) = nodeset($loader, 'runimage', $bad, $good);
