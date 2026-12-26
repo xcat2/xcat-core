@@ -176,7 +176,7 @@ sub setstate {
     my $linuximghash = shift();
     my $kern = $bphash{$node}->[0];
 
-    if ($kern->{kernel} !~ /^$tftpdir/) {
+    if ($kern->{kernel} && $kern->{kernel} !~ /^$tftpdir/) {
         my $nodereshash = $nrhash{$node}->[0];
         my $installsrv;
         if ($nodereshash and $nodereshash->{tftpserver}) {
