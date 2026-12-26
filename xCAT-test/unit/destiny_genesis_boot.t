@@ -325,10 +325,17 @@ subtest 'Petitboot' => sub {
     unlink "$root/petit/xcat/genesis.fs.ppc64le.gz" or die $!;
     write_text($entry, "kernel previous-installer\n");
     $table{chain}->setAttribs({ node => $node }, { currstate => 'install', currchain => 'shell,boot' });
-    my ($responses, $calls) = nodeset($loader, 'next', $node);
-    is_deeply($calls->{rsetboot}, [$node], 'the completed install resets the boot device');
-    is_deeply([node_errors($responses)], [], 'the completed install can boot locally');
+    my $pending = '192.0.2.15';
+    add_node($pending, 'ppc64le', 'petit');
+    $table{noderes}->setAttribs({ node => $pending }, { netboot => 'petitboot' });
+    $table{chain}->setAttribs({ node => $pending }, { currstate => 'discover', currchain => 'shell,boot' });
+    my ($responses, $calls) = nodeset($loader, 'next', $node, $pending);
+    is_deeply([map { $_->{name}[0] } node_errors($responses)], [$pending], 'only the pending step fails');
+    is_deeply($calls->{rsetboot}, [$node], 'only the completed install resets the boot device');
     unlike(read_text($entry), qr/^\s*(?:kernel|initrd)\s/m, 'local boot leaves no network image directives');
+
+    ($responses, $calls) = nodeset($loader, 'next', $pending);
+    ok(!exists $calls->{rsetboot}, 'no reset is requested when all nodes fail');
 };
 
 subtest 'GRUB2' => sub {
