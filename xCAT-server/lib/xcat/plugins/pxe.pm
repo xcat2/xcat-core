@@ -477,7 +477,7 @@ sub process_request {
         @nodes = xCAT::BootUtils::set_node_destiny($sub_req, \&pass_along, {
             node       => \@nodes,
             inittime   => [$inittime],
-            arg        => \@args,
+            arg        => [@args],
             bootparams => \%bphash,
         });
         return unless @nodes;
