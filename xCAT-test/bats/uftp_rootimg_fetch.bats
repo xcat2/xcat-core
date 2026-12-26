@@ -10,7 +10,9 @@ URL=http://$SERVER:80//install/netboot/rhels9/x86_64/compute/$NAME
 setup()
 {
     command -v sha256sum >/dev/null || skip 'sha256sum is required'
-    export FX="$BATS_TEST_TMPDIR/fx"
+    # Bats 1.5 can include a repeated slash that the receiver's working directory omits.
+    FX="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fx"
+    export FX
     mkdir -p "$FX/bin" "$FX/root"
     head -c 300000 /dev/urandom >"$FX/payload"
     SHA=$(sha256sum "$FX/payload")
