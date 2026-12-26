@@ -218,7 +218,13 @@ sub enable_el_dependency_repos {
     # @ids is empty when ELBuilderRepo did not load, so no sub of it is called outside this guard.
     my $registered = 0;
     if (@ids) {
-        my $identity = `subscription-manager identity 2>&1`;
+        my $identity = do {
+            # Keep the character encoding for rhsm.conf when selecting English messages.
+            local $ENV{LC_CTYPE} = $ENV{LC_ALL} || $ENV{LC_CTYPE} || $ENV{LANG} || 'C';
+            local $ENV{LC_ALL};
+            local @ENV{qw(LANG LANGUAGE LC_MESSAGES PYTHONIOENCODING)} = qw(C C C UTF-8);
+            `subscription-manager identity 2>&1`;
+        };
         $registered = ELBuilderRepo::registered_with_subscription_manager($? >> 8, $identity);
         my $state = $registered ? 'registered' : 'not registered';
         `logger -t $log_label -p local4.info "servicenode: subscription-manager reports the node $state"`;
