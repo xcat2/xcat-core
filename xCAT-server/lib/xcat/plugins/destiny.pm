@@ -61,6 +61,11 @@ sub handled_commands {
       }
 }
 
+sub _is_genesis_state {
+    my ($state) = @_;
+    return $state eq 'shell' || $state eq 'standby' || $state =~ /^(?:runcmd|runimage)/;
+}
+
 sub _genesis_boot_arch {
     my ($directory, $requested_arch) = @_;
     my $arch = $requested_arch eq 'ppc64el' ? 'ppc64le' : $requested_arch;
@@ -566,7 +571,7 @@ sub setdestiny {
                 xCAT_monitoring::monitorctrl::setNodeStatusAttributes(\%newnodestatus, 1);
             }
         }
-    } elsif ($state eq "shell" or $state eq "standby" or $state =~ /^runcmd/ or $state =~ /^runimage/) {
+    } elsif (_is_genesis_state($state)) {
 
         if ($state =~ /^runimage/) {         # try to check the existence of the image for runimage
 
@@ -779,8 +784,8 @@ sub setdestiny {
 
         # if there are multiple actions in the state argument, set the rest of states (shift out the first one)
         # to chain.currchain so that the rest ones could be used by nextdestiny command
-        if ($reststates) {
-            $updates->{$_}->{'currchain'} = $reststates;
+        if ($reststates || defined $options{next_chain}) {
+            $updates->{$_}->{'currchain'} = $options{next_chain} // $reststates;
         }
     }
     $chaintab->setNodesAttribs($updates);
@@ -867,8 +872,6 @@ sub nextdestiny {
         unless ($ref->{currchain}) { #If we've gone off the end of the chain, have currchain stick
             $ref->{currchain} = $ref->{currstate};
         }
-        $chaintab->setNodeAttribs($node, $ref); #$ref is in a state to commit back to db
-
         my %requ;
         $requ{node} = [$node];
         $requ{arg}  = [ $ref->{currstate} ];
@@ -878,6 +881,12 @@ sub nextdestiny {
             $requ{arg} = \@items;
             $noupdate_flag = 1 if $enact;
         }
+        # Save both fields together only after the Genesis files pass validation.
+        if (!$callnodeset && _is_genesis_state($requ{arg}[0])) {
+            setdestiny(\%requ, $flag + 1, next_chain => $ref->{currchain});
+            next;
+        }
+        $chaintab->setNodeAttribs($node, $ref);
         setdestiny(\%requ, $flag + 1, defer_boot_check => $callnodeset);
         push @enactnodes, $node if $enact;
     }
