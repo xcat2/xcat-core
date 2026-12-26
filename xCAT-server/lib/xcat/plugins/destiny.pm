@@ -677,8 +677,8 @@ sub setdestiny {
                 $kcmdline .= " ";
             }
 
-            # A running Genesis node needs its next command, not the files for a new boot.
-            next if $options{from_chain};
+            # A running Genesis node gets its command before nodeset enact checks the files.
+            next if $options{defer_boot_check};
 
             my $xcatdport = "3001";
             if (defined($port_entry)) {
@@ -878,7 +878,7 @@ sub nextdestiny {
             $requ{arg} = \@items;
             $noupdate_flag = 1 if $enact;
         }
-        setdestiny(\%requ, $flag + 1, from_chain => 1);
+        setdestiny(\%requ, $flag + 1, defer_boot_check => $callnodeset);
         push @enactnodes, $node if $enact;
     }
 
