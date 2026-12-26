@@ -331,4 +331,29 @@ subtest 'Petitboot' => sub {
     unlike(read_text($entry), qr/^\s*(?:kernel|initrd)\s/m, 'local boot leaves no network image directives');
 };
 
+subtest 'GRUB2' => sub {
+    require xCAT_plugin::grub2;
+    my $node = '192.0.2.16';
+    add_node($node, 'aarch64', 'grub');
+    $table{noderes}->setAttribs({ node => $node }, { netboot => 'grub2' });
+    $table{nodetype}->setAttribs({ node => $node }, { os => 'rhels10', provmethod => 'netboot' });
+    my $loader = \&xCAT_plugin::grub2::process_request;
+    my $dir = "$root/grub/boot/grub2";
+    make_path($dir);
+    write_text("$dir/grub2.aarch64", "firmware\n");
+    boot_files('grub', qw(genesis.kernel.aarch64 genesis.fs.aarch64.gz));
+
+    nodeset($loader, 'shell', $node);
+    like(read_text("$dir/$node"), qr/genesis\.kernel\.aarch64/, 'the menu loads the selected kernel');
+    my @links = ("$dir/grub2-$node", "$dir/grub2-$node.efi");
+    ok(-l $_ && -e $_, "network boot has a loader at $_") for @links;
+
+    unlink "$root/grub/xcat/genesis.fs.aarch64.gz" or die $!;
+    $table{chain}->setAttribs({ node => $node }, { currstate => 'install', currchain => 'shell,boot' });
+    my ($responses) = nodeset($loader, 'next', $node);
+    is_deeply([node_errors($responses)], [], 'the completed install can boot locally');
+    unlike(read_text("$dir/$node"), qr/menuentry/, 'no network entry remains');
+    ok(!-e $_ && !-l $_, "local boot removes the loader at $_") for @links;
+};
+
 done_testing();
