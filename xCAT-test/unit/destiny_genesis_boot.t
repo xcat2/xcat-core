@@ -109,4 +109,18 @@ is_deeply([map { $_->{name}[0] } node_errors($replies)], ['cn6'], 'no kernel is 
 ok(!exists $params->{cn6}, 'an empty node directory does not fall back to the site files');
 is(chain('cn5')->{currstate}, 'standby', 'a missing kernel does not stop the next node');
 
+$table{chain}->setAttribs({ node => 'cn6' }, { currstate => 'discover', currchain => 'runcmd=bmcsetup,boot' });
+my (@responses, @requests);
+xCAT_plugin::destiny::process_request(
+    { command => ['nextdestiny'], node => ['cn6'] },
+    sub { push @responses, shift }, sub { push @requests, shift });
+is_deeply([node_errors(\@responses)], [], 'a running node does not need a local boot image');
+is($responses[0]{node}[0]{destiny}[0], 'runcmd=bmcsetup', 'the node gets its next command immediately');
+is_deeply(chain('cn6'), { currstate => 'runcmd=bmcsetup', currchain => 'boot' }, 'the chain advances once');
+is($requests[0]{command}[0], 'nodeset', 'the loader still gets a request');
+is($requests[0]{arg}[0], 'enact', 'the loader applies the saved state');
+($params, $replies) = set_destiny('enact', 'cn6');
+is_deeply([map { $_->{name}[0] } node_errors($replies)], ['cn6'], 'enact still requires the boot files');
+ok(!exists $params->{cn6}, 'enact returns no boot files for the empty directory');
+
 done_testing();
