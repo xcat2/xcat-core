@@ -371,6 +371,16 @@ subtest 'GRUB2' => sub {
     is_deeply([node_errors($responses)], [], 'the completed install can boot locally');
     unlike(read_text("$dir/$node"), qr/menuentry/, 'no network entry remains');
     ok(!-e $_ && !-l $_, "local boot removes the loader at $_") for @links;
+
+    boot_files('grub', 'genesis.fs.aarch64.gz');
+    $table{nodetype}->setAttribs({ node => $node }, { os => 'sles12' });
+    nodeset($loader, 'standby', $node);
+    like(read_text("$dir/$node"), qr/genesis\.kernel\.aarch64/, 'standby has a usable Genesis image again');
+    ok(-l $_ && -e $_, "SLES 12 standby restores $_") for @links;
+
+    $table{nodetype}->setAttribs({ node => $node }, { os => 'sles15sp6' });
+    nodeset($loader, 'standby', $node);
+    ok(!-e $_ && !-l $_, "SLES 15 standby still bypasses $_") for @links;
 };
 
 done_testing();
