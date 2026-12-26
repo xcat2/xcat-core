@@ -123,4 +123,19 @@ is($requests[0]{arg}[0], 'enact', 'the loader applies the saved state');
 is_deeply([map { $_->{name}[0] } node_errors($replies)], ['cn6'], 'enact still requires the boot files');
 ok(!exists $params->{cn6}, 'enact returns no boot files for the empty directory');
 
+{
+    no warnings qw(once redefine);
+    local *xCAT::BootUtils::vsmp_tftpdir = sub { return "$root/vsmp"; };
+    make_path("$root/vsmp");
+    symlink("$root/custom/xcat", "$root/vsmp/xcat") or die $!;
+    add_node('cn7', 'x86_64', 'empty');
+    add_node('cn8', 'x86_64');
+    $table{noderes}->setNodesAttribs([qw(cn7 cn8)], { netboot => 'vsmppxe' });
+    ($params, $replies) = set_destiny('shell', qw(cn7 cn8 cn2));
+    is_deeply([node_errors($replies)], [], 'the vSMP directory has both boot files');
+    is($params->{cn7}[0]{initrd}, 'xcat/genesis.fs.x86_64.gz', 'vSMP ignores the empty node directory');
+    is($params->{cn8}[0]{initrd}, 'xcat/genesis.fs.x86_64.gz', 'vSMP ignores the site directory');
+    is($params->{cn2}[0]{initrd}, 'xcat/genesis.fs.x86_64.lzma', 'other nodes still use the site directory');
+}
+
 done_testing();
