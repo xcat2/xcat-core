@@ -384,7 +384,8 @@ sub setstate {
     push @loaders, $dhcp_loader if ($dhcp_loader ne $loaders[0]);
 
     chdir("$bootloader_root");
-    if ($cref->{currstate} eq "offline" or $cref->{currstate} eq "boot") {
+    # Without a kernel the menu is empty. Let firmware try the local disk.
+    if ($cref->{currstate} eq "offline" or $cref->{currstate} eq "boot" or !$kern->{kernel}) {
         unlink(@loaders);
     } elsif ($cref->{currstate} eq "standby" and $nodeos =~ /^sle/i) {
         my $os_version = $nodeos;
