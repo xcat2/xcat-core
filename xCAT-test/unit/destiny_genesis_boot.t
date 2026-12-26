@@ -141,9 +141,14 @@ ok(!exists $params->{cn6}, 'enact returns no boot files for the empty directory'
 
 sub nodeset {
     my ($loader, $state, @nodes) = @_;
+    return dispatch_nodeset($loader, { command => ['nodeset'], arg => [$state], node => \@nodes });
+}
+
+sub dispatch_nodeset {
+    my ($loader, $request) = @_;
     my (@responses, %calls);
     my $cwd = getcwd();
-    $loader->({ command => ['nodeset'], arg => [$state], node => \@nodes },
+    $loader->($request,
         sub { push @responses, shift },
         sub {
             my ($request, $callback) = @_;
@@ -248,7 +253,7 @@ sub loader_case {
     $table{chain}->setAttribs({ node => $good }, { currstate => 'install', currchain => "$image,boot" });
     write_text("$path/$good", "KERNEL previous-installer\n");
     {
-        no warnings 'redefine';
+        no warnings qw(once redefine);
         local *xCAT::Utils::runcmd = sub { return ('404 Not Found') };
         ($responses, $calls) = nodeset($loader, 'next', $good, $bad);
     }
@@ -256,6 +261,34 @@ sub loader_case {
     is_deeply(chain($bad), $waiting, 'the failed image step is retryable');
     is_deeply(chain($good), { currstate => $image, currchain => 'boot' }, 'the completed install advances');
     like(read_text("$path/$good"), $local_boot, 'the unavailable image does not leave the installer active');
+
+    my $installed = { currstate => 'install esxi-compute', currchain => 'shell,boot' };
+    $table{chain}->setNodesAttribs([$bad, $good], $installed);
+    write_text("$path/$_", "KERNEL previous-installer\n") for ($bad, $good);
+    my (@commands, @enact);
+    xCAT_plugin::destiny::process_request(
+        { command => ['nextdestiny'], node => [$bad, $good] },
+        sub { push @commands, shift }, sub { push @enact, shift });
+    is_deeply([map { $_->{destiny}[0] } map { @{ $_->{node} || [] } } @commands],
+        [qw(shell shell)], 'both installers get the next command before the loader runs');
+    is_deeply($enact[0]{arg}, ['enact'], 'nextdestiny applies the saved state');
+    ($responses, $calls) = dispatch_nodeset($loader, $enact[0]);
+    is_deeply([node_errors($responses)], [], 'enact can replace both installer entries');
+    like(read_text("$path/$bad"), $local_boot, 'nextdestiny falls back to disk for an incomplete image');
+    like(read_text("$path/$good"), qr/destiny=shell/, 'nextdestiny uses a complete Genesis image');
+
+    ($responses, $calls) = nodeset($loader, 'enact', $bad);
+    is_deeply([map { $_->{name}[0] } node_errors($responses)], [$bad], 'a later enact still checks the image');
+
+    unlink "$root/$dir/xcat/genesis.fs.$good_arch.gz" or die $!;
+    $table{chain}->setAttribs({ node => $bad }, $installed);
+    $table{chain}->setAttribs({ node => $good }, { currstate => 'discover', currchain => 'shell,boot' });
+    xCAT_plugin::destiny::process_request(
+        { command => ['nextdestiny'], node => [$good, $bad] },
+        sub { push @commands, shift }, sub { push @enact, shift });
+    ($responses, $calls) = dispatch_nodeset($loader, $enact[-1]);
+    is_deeply([map { $_->{name}[0] } node_errors($responses)], [$good],
+        'only the completed installation can fall back to disk in the same enact');
 }
 
 $table{$_} = xCAT::Table->new($_, -create => 1) for qw(mac osimage);
@@ -264,7 +297,7 @@ write_text("$root/$_/pxelinux.0", "loader\n") for qw(site vsmp);
 require xCAT_plugin::pxe;
 require xCAT_plugin::yaboot;
 subtest 'PXE' => sub {
-    loader_case('pxe', \&xCAT_plugin::pxe::process_request, 'site', 'pxelinux.cfg', 'x86', 'x86_64');
+    loader_case('pxe', \&xCAT_plugin::pxe::process_request, 'pxe', 'pxelinux.cfg', 'x86', 'x86_64');
 };
 subtest 'yaboot' => sub {
     loader_case('yaboot', \&xCAT_plugin::yaboot::process_request, 'power', 'etc', 'ppc64', 'ppc64le');
