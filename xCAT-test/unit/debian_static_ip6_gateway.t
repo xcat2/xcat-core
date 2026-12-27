@@ -38,7 +38,7 @@ die "could not extract static_ip6_boot_arg from debian.pm" unless defined $sub;
     my $cfg6    = sub { return ( '2001:db8::10', $_[0], '<xcatmaster>', 64 ) };
     my $resolve = sub { push @asked, [@_]; return '2001:db8::1' };
     is( T::static_ip6_boot_arg( 'cn1', { nicname => 'ens3' }, $cfg6, $resolve ),
-        'rd.bootif=0 ip=[2001:db8::10]::[2001:db8::1]:64::ens3:none',
+        'rd.bootif=0 ip=[2001:db8::10]::[2001:db8::1]:64:cn1:ens3:none',
         'the gateway is resolved before it reaches the boot argument' );
     is_deeply( \@asked, [ [ 'cn1', '<xcatmaster>' ] ],
         '... through the helper that knows the placeholder' );
@@ -49,7 +49,7 @@ die "could not extract static_ip6_boot_arg from debian.pm" unless defined $sub;
     my $cfg6    = sub { return ( '2001:db8::10', $_[0], '<xcatmaster>', 64 ) };
     my $resolve = sub { return };
     my $arg = T::static_ip6_boot_arg( 'cn1', { nicname => 'ens3' }, $cfg6, $resolve );
-    is( $arg, 'rd.bootif=0 ip=[2001:db8::10]:::64::ens3:none',
+    is( $arg, 'rd.bootif=0 ip=[2001:db8::10]:::64:cn1:ens3:none',
         'an unresolvable gateway leaves the field empty' );
     unlike( $arg, qr/xcatmaster/, '... and the placeholder does not reach the command line' );
 }
@@ -80,14 +80,14 @@ die "could not extract static_ip6_boot_arg from debian.pm" unless defined $sub;
     my $resolve = sub { return $_[1] };
     is( T::static_ip6_boot_arg( 'cn1', { mac => '52:54:00:AA:BB:CC' }, $cfg6, $resolve ),
         'ifname=xcatboot0:52:54:00:aa:bb:cc rd.bootif=0 '
-          . 'ip=[2001:db8::10]::[2001:db8::1]:64::xcatboot0:none',
+          . 'ip=[2001:db8::10]::[2001:db8::1]:64:cn1:xcatboot0:none',
         'a node with no installnic names its boot interface by MAC' );
     is( T::static_ip6_boot_arg( 'cn1', { nicname => 'ens3', mac => '52:54:00:aa:bb:cc' },
             $cfg6, $resolve ),
-        'rd.bootif=0 ip=[2001:db8::10]::[2001:db8::1]:64::ens3:none',
+        'rd.bootif=0 ip=[2001:db8::10]::[2001:db8::1]:64:cn1:ens3:none',
         '... and a node with an installnic keeps that name' );
     is( T::static_ip6_boot_arg( 'cn1', {}, $cfg6, $resolve ),
-        'rd.bootif=0 ip=[2001:db8::10]::[2001:db8::1]:64:::none',
+        'rd.bootif=0 ip=[2001:db8::10]::[2001:db8::1]:64:cn1::none',
         'a node with no MAC still turns off BOOTIF=, so ip= is not dropped' );
 }
 

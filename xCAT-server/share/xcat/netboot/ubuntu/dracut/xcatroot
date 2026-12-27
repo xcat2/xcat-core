@@ -41,6 +41,70 @@ xcat_static_ip6_fields()
     printf '%s %s %s\n' "$addr" "$prefix" "$gw"
 }
 
+# xcat_static_ip6_hostname <ip= parameter> -- print the hostname field of the static IPv6 form.
+xcat_static_ip6_hostname()
+{
+    local spec rest
+
+    spec="${1#ip=}"
+    case "$spec" in
+    \[*) ;;
+    *) return 1 ;;
+    esac
+    rest="${spec#*\]:}"
+    rest="${rest#*:}"
+    case "$rest" in
+    \[*) rest="${rest#*\]:}" ;;
+    *) rest="${rest#*:}" ;;
+    esac
+    rest="${rest#*:}"
+    rest="${rest%%:*}"
+    [ -n "$rest" ] || return 1
+    printf '%s\n' "$rest"
+}
+
+# xcat_write_netplan <file> <nic> <mac> [<address> <prefix> [<gateway>]] -- write the netplan
+# of the booted system: the static IPv6 address when one is given, DHCPv4 otherwise.
+xcat_write_netplan()
+{
+    local file=$1 nic=$2 mac=$3 addr=$4 prefix=$5 gw=$6
+
+    if [ -n "$addr" ]; then
+        cat > $file <<XCATNETPLAN6
+network:
+  version: 2
+  ethernets:
+    $nic:
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      addresses: [$addr/$prefix]
+      match:
+        macaddress: "$mac"
+XCATNETPLAN6
+        if [ -n "$gw" ]; then
+            cat >> $file <<XCATNETPLAN6GW
+      routes:
+        - to: default
+          via: $gw
+XCATNETPLAN6GW
+        fi
+    else
+        cat > $file <<XCATNETPLAN
+network:
+  version: 2
+  ethernets:
+    $nic:
+      dhcp4: true
+      match:
+        macaddress: "$mac"
+XCATNETPLAN
+    fi
+    chmod 600 $file
+    # genimage's 90-xcat-dhcp.yaml runs DHCP on every NIC, including the *NOIP* ones.
+    rm -f "${file%/*}/90-xcat-dhcp.yaml"
+}
+
 NEWROOT=$3
 RWDIR=.statelite
 
@@ -79,7 +143,45 @@ xcat_resolv_from_leases() {
 }
 xcat_resolv_from_leases
 
+# Writes resolv.conf from the nameserver= and XCATDOMAIN= kernel arguments. A node with a static
+# ip= has no lease, and debian.pm passes its resolvers here. dracut network-legacy writes the
+# name servers itself and no search line, so the domain is added to that file too.
+xcat_resolv_from_cmdline() {
+	local cmdline="${XCAT_CMDLINE:-/proc/cmdline}"
+	local resolv="${XCAT_RESOLV_CONF:-/etc/resolv.conf}"
+	local dns="" domain="" word server
+	[ -r "$cmdline" ] || return 0
+	for word in $(cat "$cmdline"); do
+		case "$word" in
+		nameserver=*) dns="$dns ${word#nameserver=}" ;;
+		XCATDOMAIN=*) domain=${word#XCATDOMAIN=} ;;
+		esac
+	done
+	if grep -qs '^nameserver' "$resolv"; then
+		[ -n "$domain" ] || return 0
+		grep -qsE '^(search|domain)[[:space:]]' "$resolv" && return 0
+		{ echo "search $domain"; cat "$resolv"; } >"$resolv.xcat" && mv -f "$resolv.xcat" "$resolv"
+		return 0
+	fi
+	[ -n "$dns" ] || return 0
+	{
+		[ -z "$domain" ] || echo "search $domain"
+		for server in $dns; do
+			server=${server#[}
+			echo "nameserver ${server%]}"
+		done
+	} >"$resolv"
+}
+xcat_resolv_from_cmdline
+
 XCATMASTER=$XCAT
+
+# xcat_make_loop0 [<node>] -- create the loop device node that mounts the squashfs root image.
+# udev usually creates the node first.
+xcat_make_loop0() {
+    local node=${1:-/dev/loop0}
+    [ -e "$node" ] || mknod "$node" b 7 0
+}
 
 # Downloads the checksum file published for the image at $1 to $2.
 rootimg_fetch_checksum() {
@@ -87,20 +189,11 @@ rootimg_fetch_checksum() {
 	wget -q -O "$2" "$1.sha256"
 }
 
-# Prints why the file $2 cannot be used, unless it matches the SHA-256 checksum published for the image at $1.
-rootimg_matches_checksum() {
-	command -v sha256sum >/dev/null 2>&1 || { echo "this initial ramdisk has no sha256sum to check $1"; return 1; }
-	rootimg_fetch_checksum "$1" /tmp/rootimg.sha256 || { echo "cannot download $1.sha256"; return 1; }
-	rootimg_sum=$(sha256sum <"$2") || { echo "sha256sum cannot read $2"; return 1; }
-	# While packimage replaces the archive, the checksum file lists the new and the previous archive.
-	# A download that began before the replacement matches the checksum file fetched before it.
-	cat /tmp/rootimg.sha256 /tmp/rootimg.sha256.before >/tmp/rootimg.sums 2>/dev/null
-	while read -r rootimg_expected rootimg_name; do
-		[ "${rootimg_sum%% *}" = "$rootimg_expected" ] && return 0
-	done </tmp/rootimg.sums
-	echo "$1 does not match $1.sha256"
-	return 1
+rootimg_checksum_error() {
+    echo "cannot download $1.sha256"
 }
+
+. /lib/xcat-rootimg-checksum.sh || exit 1
 
 # Downloads the image at $1 to the file $2, over UFTP the first time when nodeset asks for it.
 rootimg_download() {
@@ -157,7 +250,7 @@ fi
 
 if [ -r /rootimg.sfs ]; then
   echo Setting up squashfs with ram overlay.
-  mknod /dev/loop0 b 7 0
+  xcat_make_loop0
   mkdir -p /ro
   mkdir -p /rw
   mount -t squashfs /rootimg.sfs /ro
@@ -357,40 +450,7 @@ if [ -z $STATEMNT ]; then
 
     if [ -x $NEWROOT/usr/sbin/netplan ]; then
       mkdir -p $NEWROOT/etc/netplan
-      if [ -n "$XCAT_IP6_FIELDS" ]; then
-        set -- $XCAT_IP6_FIELDS
-        XCAT_IP6_ADDR=$1
-        XCAT_IP6_PREFIX=$2
-        XCAT_IP6_GW=$3
-        cat > $NEWROOT/etc/netplan/90-xcat.yaml <<XCATNETPLAN6
-network:
-  version: 2
-  ethernets:
-    $ETHX:
-      dhcp4: false
-      addresses: [$XCAT_IP6_ADDR/$XCAT_IP6_PREFIX]
-      match:
-        macaddress: "$MACX"
-XCATNETPLAN6
-        if [ -n "$XCAT_IP6_GW" ]; then
-          cat >> $NEWROOT/etc/netplan/90-xcat.yaml <<XCATNETPLAN6GW
-      routes:
-        - to: default
-          via: $XCAT_IP6_GW
-XCATNETPLAN6GW
-        fi
-        chmod 600 $NEWROOT/etc/netplan/90-xcat.yaml
-      else
-      cat > $NEWROOT/etc/netplan/90-xcat.yaml <<XCATNETPLAN
-network:
-  version: 2
-  ethernets:
-    $ETHX:
-      dhcp4: true
-      match:
-        macaddress: "$MACX"
-XCATNETPLAN
-      fi
+      xcat_write_netplan $NEWROOT/etc/netplan/90-xcat.yaml "$ETHX" "$MACX" $XCAT_IP6_FIELDS
     elif [ -d $NEWROOT/etc/sysconfig/network-scripts ]; then
       echo "DEVICE=$ETHX" > $NEWROOT/etc/sysconfig/network-scripts/ifcfg-$ETHX
       echo "BOOTPROTO=dhcp" >> $NEWROOT/etc/sysconfig/network-scripts/ifcfg-$ETHX
@@ -419,6 +479,18 @@ if [ ! -s "$NEWROOT/etc/hostname" ]; then
     [ -n "$xcat_name" ] || continue
     echo "${xcat_name%%.*}" >"$NEWROOT/etc/hostname"
     break
+  done
+fi
+# A node with a static address has no lease. Its ip= argument carries the name.
+if [ ! -s "$NEWROOT/etc/hostname" ]; then
+  for xcat_cmdline_word in $(cat "${XCAT_CMDLINE:-/proc/cmdline}"); do
+    case "$xcat_cmdline_word" in
+    ip=\[*)
+      xcat_name=$(xcat_static_ip6_hostname "$xcat_cmdline_word") &&
+        echo "${xcat_name%%.*}" >"$NEWROOT/etc/hostname"
+      break
+      ;;
+    esac
   done
 fi
 

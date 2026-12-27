@@ -881,6 +881,7 @@ unless (-r "$pathtofiles/../add-on/statelite/rc.statelite") {
 }
 system("cp $pathtofiles/../add-on/statelite/rc.statelite $rootimg_dir/etc/init.d/statelite");
 system("cp $pathtofiles/../add-on/statelite/rc.localdisk $rootimg_dir/etc/init.d/localdisk");
+imgutils::mask_sysv_helpers($rootimg_dir, qw(statelite localdisk));
 
 # added dracutmode
 unless ($dracutmode) {    #in dracut mode, we delegate all this activity
@@ -1058,7 +1059,12 @@ sub mkinitrd_dracut {
     mkpath($dracutmpath);
 
     # Only a stateless initial ramdisk that checks the root image receives it over UFTP.
-    my $uftp_receiver = eval { imgutils::add_uftp_receiver($rootimg_dir, $arch, $dracutmpath, $mode eq 'stateless' && $dracutdir eq 'dracut_033') };
+    my $uftp_receiver = eval {
+        my $wanted = $mode eq 'stateless' && $dracutdir eq 'dracut_033';
+        # packimage restores the stateless hook after the statelite build.
+        imgutils::stage_rootimg_helpers($dracutmpath, $dracutdir eq 'dracut_033');
+        imgutils::add_uftp_receiver($rootimg_dir, $arch, $dracutmpath, $wanted);
+    };
     xdie($@) if $@;
 
     my $perm = (stat("$fullpath/$dracutdir/check"))[2];
@@ -1083,6 +1089,7 @@ sub mkinitrd_dracut {
     my $add_drivers = join(' ', @ndrivers);
     print "Try to load drivers: $add_drivers to initrd.\n";
     my $DRACUTCONF;
+    my $netmods = join('', map { "$_ " } imgutils::sles_dracut_network_modules($rootimg_dir, $dracutmoduledir));
 
     if ($mode eq "statelite") {
 
@@ -1106,10 +1113,10 @@ sub mkinitrd_dracut {
         #update etc/dracut.conf
         open($DRACUTCONF, '>', "$rootimg_dir/etc/dracut.conf");
         if (-d glob($dracutmoduledir . "[0-9]*fadump")) {
-            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm fadump "\n};
+            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm fadump $netmods"\n};
         }
         else {
-            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm "\n};
+            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm $netmods"\n};
         }
         print $DRACUTCONF qq{add_drivers+=" $add_drivers "\n};
         print $DRACUTCONF qq{filesystems+=" nfs "\n};
@@ -1144,10 +1151,10 @@ sub mkinitrd_dracut {
         # update etc/dracut.conf
         open($DRACUTCONF, '>', "$rootimg_dir/etc/dracut.conf");
         if (-d glob($dracutmoduledir . "[0-9]*fadump")) {
-            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm fadump syslog "\n};
+            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm fadump syslog $netmods"\n};
         }
         else {
-            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm syslog "\n};
+            print $DRACUTCONF qq{dracutmodules+=" xcat nfs base network kernel-modules lvm syslog $netmods"\n};
         }
         print $DRACUTCONF qq{add_drivers+=" $add_drivers "\n};
         close $DRACUTCONF;

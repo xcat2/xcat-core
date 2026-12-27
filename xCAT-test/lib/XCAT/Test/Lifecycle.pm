@@ -32,6 +32,13 @@ sub build_deb {
     my $work = tempdir(CLEANUP => 1);
     checked('tar', '-cf', "$work/source.tar", '-C', $source, $package);
     checked('tar', '-xpf', "$work/source.tar", '-C', $work);
+    if ($package eq 'perl-xCAT') {
+        for my $name (qw(Version Gitinfo)) {
+            next unless -f "$source/$name";
+            copy("$source/$name", "$work/$name") or die "copy $name: $!";
+        }
+        write_binary("$work/Gitinfo", "lifecycle-test\n") unless -f "$work/Gitinfo";
+    }
     if ($package eq 'xCAT-genesis-scripts') {
         my $arch = checked('dpkg-architecture', '-qDEB_HOST_ARCH');
         chomp $arch;
@@ -166,6 +173,7 @@ sub run {
     }
     push @mounts, ('--ro-bind', $self->{deb}, "$prefix/package.deb") if $self->{deb};
     push @mounts, ('--proc', "$prefix/proc") if $self->{live};
+    push @mounts, ('--tmpfs', "$prefix$_") for @{$self->{mask_dirs} // []};
     push @mounts, ('--cap-add', 'CAP_SYS_CHROOT') if $self->{chroot};
     unshift @argv, 'chroot', $prefix if $self->{chroot};
     return command('/usr/bin/env', '-i', 'PATH=/usr/bin:/bin',

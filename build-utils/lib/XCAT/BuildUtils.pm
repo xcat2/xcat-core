@@ -27,9 +27,10 @@ use Pod::Usage qw(pod2usage);
 use feature 'say';
 
 our @EXPORT_OK = qw(
+    mock_gpgkey_override
     source_date_epoch snap_release deb_version
     stage_probe_helpers XCAT_PROBE_HELPERS stage_genesis_base_sources
-    stage_xcat_probe_sources stage_xcatsn_templates
+    stage_xcat_probe_sources stage_xcatsn_templates create_source_archive
     deb_package_arches dist_arches default_dists
     orig_tarball_name upstream_version resolve_dest
     pin_control_version rewrite_changelog_header
@@ -45,11 +46,14 @@ our @EXPORT_OK = qw(
     buildinfo_text
     targetarch_from_target
     openeuler_build_target openeuler_repo_subdir package_skip_reason
+    openeuler_repo_url xcat_release_repo_text
     mock_config_text mock_build_owner prepare_mock_resultdirs
     genesis_chroot_name genesis_target_arch genesis_build_plan
     genesis_log_errors genesis_log_deny_rules deb_belongs_to_dist
     genesis_dists genesis_dist_reason
     fips_policy_artifacts fips_policy_plan sync_fips_policy
+    generated_policy_plan sync_generated_policy
+    netboot_policy_artifacts sync_netboot_policy
     package_skip_reason
 );
 
@@ -445,6 +449,14 @@ sub stage_genesis_base_sources {
     return $tarball;
 }
 
+sub create_source_archive {
+    my ($staging_parent, $member, $archive_path, $epoch, $tarball) = @_;
+    sh_or_die(qq(tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="\@$epoch" )
+            . qq(--use-compress-program="gzip -n" -cf "$archive_path" -C "$staging_parent" $member),
+        "Error creating $tarball");
+    return;
+}
+
 # Stage the xCAT-probe package sources, with the xCAT helper modules xcatprobe loads at
 # runtime copied in beside them. The archive is built under a temporary name in $sources_dir
 # and renamed into place, so a mock build never reads a partial file.
@@ -479,9 +491,7 @@ sub stage_xcat_probe_sources {
     my ($archive_fh, $archive_path) =
         tempfile(".xCAT-probe-$version.XXXXXX", DIR => $sources_dir, UNLINK => 1);
     close $archive_fh;
-    sh_or_die(qq(tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="\@$epoch" )
-            . qq(--use-compress-program="gzip -n" -cf "$archive_path" -C "$staging_parent" xCAT-probe),
-        "Error creating $tarball");
+    create_source_archive($staging_parent, 'xCAT-probe', $archive_path, $epoch, $tarball);
     chmod 0644, $archive_path;
     rename $archive_path, $tarball
         or die "Unable to publish $tarball: $!\n";
@@ -951,14 +961,18 @@ sub cancel_build {
 # releases, and the suffixed rocky target mock cross-builds riscv64 through.
 my $EL_TARGET = qr/\A(?:alma|rocky|centos|rhel)(?:\+epel)?-/;
 
+# The targets that build xCAT-selinux: EL, and openSUSE Leap 16, the first
+# Leap that ships selinux-policy-devel and runs SELinux enforcing.
+my $SELINUX_TARGET = qr/$EL_TARGET|\Aopensuse-leap-16\./;
+
 my @PACKAGE_SKIPS = (
     {   package  => 'xCAT-genesis-base',
         prefixes => ['opensuse-'],
         reason   => 'openSUSE ships no legacy Genesis',
     },
     {   package  => 'xCAT-selinux',
-        only     => $EL_TARGET,
-        reason   => 'SELinux support is EL only',
+        only     => $SELINUX_TARGET,
+        reason   => 'SELinux support is EL and openSUSE Leap 16 only',
     },
 );
 
@@ -994,6 +1008,60 @@ sub openeuler_repo_subdir {
     die "Unsupported openEuler build target '$target'\n"
         unless $target =~ /\Aopeneuler-((?:20|22|24)\.03(?:sp[1-9][0-9]*)?)-(x86_64|ppc64le)\z/;
     return "openeuler$1/$2";
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 openeuler_repo_url
+
+    Descriptions:
+        The xcat.org address of a published openEuler repository.
+    Arguments:
+        $channel: devel or latest
+        $repo:    xcat-core or xcat-dep
+        $target:  the build target, for example openeuler-24.03sp4-x86_64
+    Returns:
+        The base URL, or undef when $target is not an openEuler target.
+        Dies on an unknown channel or repository.
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub openeuler_repo_url {
+    my ($channel, $repo, $target) = @_;
+    my $subdir = openeuler_repo_subdir($target);
+    return undef unless defined $subdir;
+    die "Unknown repository channel '$channel'\n" unless $channel =~ /\A(?:devel|latest)\z/;
+    die "Unknown repository '$repo'\n" unless $repo =~ /\Axcat-(?:core|dep)\z/;
+    # The devel channel publishes the core as core-snap.
+    my $dir = $channel eq 'devel' && $repo eq 'xcat-core' ? 'core-snap' : $repo;
+    return "https://xcat.org/files/xcat/repos/openeuler/$channel/$dir/$subdir";
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 xcat_release_repo_text
+
+    Descriptions:
+        Point one xCAT-release repository file at the latest openEuler channel.
+    Arguments:
+        $contents: the text of xcat-core.repo or xcat-dep.repo
+        $repo:     xcat-core or xcat-dep
+        $target:   the openEuler build target
+    Returns:
+        The new text. Dies unless the file has exactly one EL baseurl line.
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub xcat_release_repo_text {
+    my ($contents, $repo, $target) = @_;
+    my $url = openeuler_repo_url('latest', $repo, $target);
+    die "Not an openEuler build target: $target\n" unless defined $url;
+    my $suffix = $repo eq 'xcat-dep' ? '/rh$releasever/$basearch' : '';
+    my $changed = $contents =~ s{^baseurl=\S+/\Q$repo$suffix\E$}{baseurl=$url}mg;
+    die "Expected one bootstrap baseurl in $repo.repo\n" unless $changed == 1;
+    return $contents;
 }
 
 # The rpm architecture a mock target builds for. A target carries the arch as its
@@ -1352,6 +1420,43 @@ sub mock_config_text {
     # that only surfaces later as a confusing MN install failure. 'simple' isolation is a plain
     # chroot -- reliable for these RPM builds -- and sidesteps the nspawn cgroup race entirely.
     $text .= "config_opts['isolation'] = 'simple'\n";
+    $text .= mock_gpgkey_override($target);
+    return $text;
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 mock_gpgkey_override
+
+    Descriptions: The mock configuration lines that replace a signing key the
+                  host cannot import with a current copy of the same key.
+
+    Arguments:
+        $target - the mock target, e.g. opensuse-leap-16.0-x86_64
+
+    Returns: the lines to append after the target configuration, or ''
+
+=cut
+
+#-------------------------------------------------------------------------------
+
+# rpm-sequoia rejects the ALP-Main key in distribution-gpg-keys 1.123 and
+# earlier: "No binding signature". dnf runs inside the chroot, so the
+# replacement is a URL, not a host path.
+my @MOCK_GPGKEY_OVERRIDES = (
+    [ qr/^opensuse-leap-16\./,
+      'file:///usr/share/distribution-gpg-keys/suse/RPM-GPG-KEY-SuSE-ALP-Main',
+      'https://download.opensuse.org/distribution/leap/16.0/repo/oss/gpg-pubkey-09d9ea69-68595a8c.asc' ],
+);
+
+sub mock_gpgkey_override {
+    my ($target) = @_;
+    my $text = '';
+    for my $o (@MOCK_GPGKEY_OVERRIDES) {
+        my ($match, $old, $new) = @$o;
+        next unless $target =~ $match;
+        $text .= "config_opts['dnf.conf'] = config_opts['dnf.conf'].replace('$old', '$new')\n";
+    }
     return $text;
 }
 
@@ -1466,6 +1571,34 @@ sub fips_policy_artifacts {
         'xCAT/postscripts/xcatlib.sh');
 }
 
+sub _fips_policy_options {
+    return (label => 'FIPS', source => 'build-utils/fips-policy.sh',
+        command => 'build-utils/sync-fips-policy', artifacts => [fips_policy_artifacts()]);
+}
+
+sub netboot_policy_artifacts {
+    return map { "xCAT-server/share/xcat/netboot/$_" } qw(
+        rh/compute.rhels7.ppc64.postinstall
+        rh/compute.rhels7.x86_64.postinstall
+        rh/compute.rhels8.ppc64le.postinstall
+        rh/compute.rhels8.x86_64.postinstall
+        rh/compute.rhels9.ppc64le.postinstall
+        rh/compute.rhels9.x86_64.postinstall
+        rh/compute.rhels10.aarch64.postinstall
+        rh/compute.rhels10.ppc64le.postinstall
+        rh/compute.rhels10.x86_64.postinstall
+        rh/service.postinstall
+        rocky/compute.rocky10.riscv64.postinstall
+    );
+}
+
+sub sync_netboot_policy {
+    my (%args) = @_;
+    return sync_generated_policy(%args, label => 'netboot',
+        source => 'build-utils/netboot-policy.sh', command => 'build-utils/sync-netboot-policy',
+        artifacts => [netboot_policy_artifacts()]);
+}
+
 #-------------------------------------------------------------------------------
 
 =head3 fips_policy_plan
@@ -1493,21 +1626,36 @@ sub fips_policy_artifacts {
 sub fips_policy_plan {
     my (%args) = @_;
     my $root = $args{root} // die "fips_policy_plan needs a root\n";
-    my $policy = read_binary("$root/build-utils/fips-policy.sh");
-    die "FIPS policy is empty\n" unless length $policy;
-    die "FIPS policy must end with a newline\n" unless $policy =~ /\n\z/;
-    my $begin = "# BEGIN generated FIPS policy: build-utils/sync-fips-policy --write\n";
-    my $end   = "# END generated FIPS policy\n";
+    return generated_policy_plan(root => $root, _fips_policy_options());
+}
+
+=head3 generated_policy_plan
+
+Read a canonical policy and plan replacements within marked artifact blocks.
+Accepts root, source, label, command and an array reference of artifact paths.
+All paths are relative to root. No files are written.
+
+=cut
+
+sub generated_policy_plan {
+    my (%args) = @_;
+    my $root = $args{root} // die "generated_policy_plan needs a root\n";
+    my ($label, $source, $command, $paths) = @args{qw(label source command artifacts)};
+    my $policy = read_binary("$root/$source");
+    die "$label policy is empty\n" unless length $policy;
+    die "$label policy must end with a newline\n" unless $policy =~ /\n\z/;
+    my $begin = "# BEGIN generated $label policy: $command --write\n";
+    my $end   = "# END generated $label policy\n";
     my $block = $begin . $policy . $end;
 
     my @artifacts;
-    for my $relative (fips_policy_artifacts()) {
+    for my $relative (@$paths) {
         my $path = "$root/$relative";
         die "$relative must be a regular file\n" unless -f $path && !-l $path;
         my $current = read_binary($path);
         my $rendered = $current;
         my $count = $rendered =~ s/\Q$begin\E.*?\Q$end\E/$block/sg;
-        die "$relative must contain one FIPS policy block\n"
+        die "$relative must contain one $label policy block\n"
             unless $count == 1
                 && (() = $current =~ /\Q$begin\E/g) == 1
                 && (() = $current =~ /\Q$end\E/g) == 1;
@@ -1553,21 +1701,33 @@ sub fips_policy_plan {
 #-------------------------------------------------------------------------------
 sub sync_fips_policy {
     my (%args) = @_;
+    return sync_generated_policy(%args, _fips_policy_options());
+}
+
+=head3 sync_generated_policy
+
+Check or regenerate marked policy blocks. Accepts generated_policy_plan arguments
+and mode (check or write). Returns mode, stale, written and messages.
+
+=cut
+
+sub sync_generated_policy {
+    my (%args) = @_;
     my $mode = $args{mode} // 'check';
-    die "FIPS policy mode must be check or write, not '$mode'\n"
+    my $label = $args{label};
+    die "$label policy mode must be check or write, not '$mode'\n"
         unless $mode eq 'check' || $mode eq 'write';
-    my $plan = fips_policy_plan(root => $args{root});
+    my $plan = generated_policy_plan(%args);
     my (@stale, @written, @messages);
     for my $artifact (grep { $_->{stale} } @{$plan->{artifacts}}) {
         push @stale, $artifact->{relative};
         if ($mode eq 'check') {
             push @messages, "$artifact->{relative} is out of date;"
-                . ' run build-utils/sync-fips-policy --write';
+                . " run $args{command} --write";
             next;
         }
-        # Rename over the library so a reader never sees a partial block, and
-        # carry the mode across: the Genesis copy is 0644 and xcatlib.sh 0755.
-        my ($fh, $temporary) = tempfile('.fips-policy-XXXXXX',
+        # Rename over the artifact so readers never see a partial block.
+        my ($fh, $temporary) = tempfile('.generated-policy-XXXXXX',
             DIR => dirname($artifact->{path}), UNLINK => 1);
         close $fh or die "close $temporary: $!\n";
         write_binary($temporary, $artifact->{rendered});

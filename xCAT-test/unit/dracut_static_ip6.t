@@ -12,7 +12,7 @@ use strict;
 use warnings;
 
 use FindBin;
-use Test::More tests => 9;
+use Test::More tests => 10;
 
 use lib "$FindBin::Bin/../../perl-xCAT";
 use xCAT::NetworkUtils;
@@ -36,6 +36,12 @@ is( xCAT::NetworkUtils::dracut_static_ip6('2001:db8:147::10', '', 64, 'eth0'),
 is( xCAT::NetworkUtils::dracut_static_ip6('2001:db8:147::10', '2001:db8:147::1', 64, ''),
     'ip=[2001:db8:147::10]::[2001:db8:147::1]:64:::none',
     'a node with no interface name leaves that field empty' );
+
+# A node with a static address has no DHCP lease to name it, so the name travels in the
+# hostname field.
+is( xCAT::NetworkUtils::dracut_static_ip6('2001:db8:147::10', '2001:db8:147::1', 64, 'eth0', 'cn1'),
+    'ip=[2001:db8:147::10]::[2001:db8:147::1]:64:cn1:eth0:none',
+    'the node name fills the hostname field' );
 
 # Without an address or a usable prefix there is nothing to configure, and dracut must be
 # left to its own answer rather than given a malformed parameter.

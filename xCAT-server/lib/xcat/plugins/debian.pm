@@ -16,6 +16,7 @@ use xCAT::SvrUtils;
 use xCAT::UFTP;
 use xCAT::MsgUtils;
 use xCAT::ConsolePolicy;
+use xCAT::SubiquityUtils;
 use Data::Dumper;
 use Getopt::Long;
 Getopt::Long::Configure("bundling");
@@ -802,9 +803,34 @@ sub static_ip6_boot_arg {
     my ($address, undef, $gateway, $prefix) = $cfg6->($node);
     $gateway = $resolve->($node, $gateway)
       if defined($gateway) && length($gateway);
-    my $ip = xCAT::NetworkUtils::dracut_static_ip6($address, $gateway, $prefix, $nicname);
+    my $ip = xCAT::NetworkUtils::dracut_static_ip6($address, $gateway, $prefix, $nicname, $node);
     return unless $ip;
     return join(' ', @args, 'rd.bootif=0', $ip);
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 ipv6_only_resolver_args
+
+    The dracut arguments that give an IPv6-only node its name servers and its
+    search domain.
+
+    A static ip= gets no DHCP lease, so xcatroot writes resolv.conf from these.
+
+    Arguments:
+        $node  the node being booted
+    Returns:
+        the arguments, space separated, or '' when the node has no IPv6 name server
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub ipv6_only_resolver_args {
+    my ($node) = @_;
+
+    return xCAT::NetworkUtils::dracut_resolver_args(
+        [ xCAT::NetworkUtils->ipv6_nameservers_for_node($node) ],
+        xCAT::NetworkUtils->getNodeDomains([$node])->{$node});
 }
 
 #-------------------------------------------------------------------------------
@@ -1528,6 +1554,12 @@ sub mkinstall {
 
             my $kcmdline = "nofb utf8 auto xcatd=" . $instserver;
 
+            # The base ends before "---", so the installed system does not get network-config=.
+            $kcmdline .= xCAT::SubiquityUtils::installer_network_arg($os,
+                xCAT::NetworkUtils->gen_net_boot_params($ent->{installnic}, $ent->{primarynic},
+                    xCAT::Utils->parseMacTabEntry($macent->{mac}, $node))->{mac})
+              if (using_subiquity($os, $tmplfile) && $macent && $macent->{mac});
+
             if (using_subiquity($os,$tmplfile)) {
                 # Fail rather than hand casper a name: klibc's nfsmount cannot resolve one, so
                 # the node would panic "can't parse IP address" at boot, on the node, with
@@ -2193,6 +2225,9 @@ sub mknetboot
             my $ip6 = static_ip6_boot_arg($node, $net_params)
               || $net_params->{ip6};
             $kcmdline .= "$ip6 " if $ip6;
+
+            my $resolver_args = ipv6_only_resolver_args($node);
+            $kcmdline .= "$resolver_args " if $resolver_args;
         }
 
         my %client_nethash = xCAT::DBobjUtils->getNetwkInfo([$node]);
