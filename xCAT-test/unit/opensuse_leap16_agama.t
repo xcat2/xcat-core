@@ -47,8 +47,32 @@ is(
     eval { xCAT_plugin::sles::_install_kcmdline('leap16.0', 'http', '192.0.2.1', 80, '/install/leap16.0/x86_64', 'cn1') },
     "root=live:$media/LiveOS/squashfs.img"
       . ' inst.auto=http://192.0.2.1:80/install/autoinst/cn1'
-      . " inst.install_url=$media inst.finish=reboot rd.neednet=1 ip=dhcp",
+      . " inst.install_url=$media inst.finish=reboot rd.neednet=1",
     'a Leap 16 node boots the Agama live root and profile from the management node'
+);
+
+# ---- the installer network of an Agama install ----------------------------------------------
+# nm-initrd-generator reads the dracut ip= syntax. legacy hostip= is for linuxrc only.
+my $mac = '52:54:00:12:34:56';
+is_deeply([ plugin('agama_network_args', { mac => $mac, hostname => 'cn1' }) ],
+    ['ip=dhcp'], 'a DHCP node configures the installer network with DHCP');
+is_deeply(
+    [ plugin('agama_network_args', { mac => $mac, hostname => 'cn1',
+        ipv4 => { ip => '192.0.2.10', netmask => '255.255.255.0', gateway => '192.0.2.1' },
+        nameservers => [ '192.0.2.1', '192.0.2.2', '192.0.2.3' ] }) ],
+    ['ip=192.0.2.10::192.0.2.1:255.255.255.0:cn1:52-54-00-12-34-56:none:192.0.2.1:192.0.2.2'],
+    'a static IPv4 node gets its address, gateway and two name servers on its boot NIC'
+);
+is_deeply(
+    [ plugin('agama_network_args', { mac => $mac, hostname => 'cn1',
+        ipv6 => { ip => 'fd00::10', prefix => 64, gateway => 'fd00::1' }, nameservers => ['fd00::1'] }) ],
+    ['ip=[fd00::10]::[fd00::1]:64:cn1:52-54-00-12-34-56:none:[fd00::1]'],
+    'an IPv6-only node gets its bracketed static address, gateway and name server'
+);
+is_deeply(
+    [ plugin('agama_network_args', { hostname => 'cn1', ipv6 => { ip => 'fd00::10', prefix => 64 } }) ],
+    ['ip=[fd00::10]:::64:cn1::none'],
+    'an IPv6-only node without a gateway or a MAC leaves those fields empty'
 );
 like(
     eval { xCAT_plugin::sles::_install_kcmdline('leap16.0', 'http', 'fd00::1', 80, '/install/leap16.0/x86_64', 'cn1') } // '',
