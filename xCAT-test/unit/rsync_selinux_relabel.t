@@ -9,6 +9,7 @@ use warnings;
 use FindBin;
 use lib "$FindBin::Bin/../../perl-xCAT", "$FindBin::Bin/../../xCAT-server/lib/perl";
 use File::Slurper qw(read_text);
+use File::Temp qw(tempdir);
 use Test::More;
 
 require "$FindBin::Bin/../../perl-xCAT/xCAT/RSYNC.pm";
@@ -16,11 +17,26 @@ $::__DCP_DELIM = 'Xcat,DELIMITER,Xcat' unless defined($::__DCP_DELIM);
 
 my %dest = (
     '/etc' => { same_dest_name => ['/etc/resolv.conf', '/etc/hosts'], diff_dest_name => {} },
-    '/opt/app' => { same_dest_name => ['/srv/conf/'], diff_dest_name => { '/tmp/x.conf' => 'app.conf' } },
+    '/opt/app' => { same_dest_name => [], diff_dest_name => { '/tmp/x.conf' => 'app.conf' } },
 );
 is_deeply([ xCAT::RSYNC::synced_paths(\%dest) ],
-    [ '/etc/hosts', '/etc/resolv.conf', '/opt/app/app.conf', '/opt/app/conf' ],
+    [ '/etc/hosts', '/etc/resolv.conf', '/opt/app/app.conf' ],
     'synced_paths names each destination path, renamed ones by their new name');
+
+# rsync copies a source directory named without a trailing slash as a directory, and with one it
+# copies the entries of that directory straight into the destination.
+my $src = tempdir(CLEANUP => 1);
+mkdir "$src/conf" or die "cannot create $src/conf: $!";
+for my $entry ('resolv.conf', '.hidden') {
+    open(my $fh, '>', "$src/conf/$entry") or die "cannot write $src/conf/$entry: $!";
+    close($fh);
+}
+mkdir "$src/conf/sub" or die "cannot create $src/conf/sub: $!";
+is_deeply([ xCAT::RSYNC::synced_paths({ '/tmp/dir' => { same_dest_name => ["$src/conf"] } }) ],
+    ['/tmp/dir/conf'], 'a directory without a trailing slash lands as one directory');
+is_deeply([ xCAT::RSYNC::synced_paths({ '/tmp/slash' => { same_dest_name => ["$src/conf/"] } }) ],
+    [ '/tmp/slash/.hidden', '/tmp/slash/resolv.conf', '/tmp/slash/sub' ],
+    'a directory with a trailing slash lands as its entries, not as the directory');
 
 my $remote = xCAT::RSYNC::relabel_line('root@node1', 0, '/etc/hosts', '/etc/resolv.conf');
 like($remote, qr{^/usr/bin/ssh root\@node1 "}, 'a copy to a node restores the contexts on that node');
