@@ -83,32 +83,20 @@ my $kea_disjoint_reservations = 0;
 my $kea_local_dynamic_dhcp_owner = 0;
 my %kea_effective_service_owners;
 my %kea_local_server_cache;
-our $dhcpconffile = $^O eq 'aix' ? '/etc/dhcpsd.cnf' : '/etc/dhcpd.conf';
+our $dhcpconffile;
 my %dynamicranges; #track dynamic ranges defined to see if a host that resolves is actually a dynamic address
 our %netcfgs;
 our $distro = xCAT::Utils->osver();
 my $checkdomain=0;
 
-# dhcp 4.x will use /etc/dhcp/dhcpd.conf as the config file
+# AAsn::setup_DHCP reads the same file, so both take the path from conf_file.
+$dhcpconffile = xCAT::DHCP::Backend::ISC->conf_file(os => $^O, distro => $distro);
 our $dhcp6conffile;
-if ($^O ne 'aix' and not -e $dhcpconffile and -d "/etc/dhcp") {
-    $dhcpconffile = '/etc/dhcp/dhcpd.conf';
-}
 my $usingipv6;
 
 # define usage statement
 my $usage = "Usage: makedhcp -n\n\tmakedhcp -a\n\tmakedhcp -a -d\n\tmakedhcp -d noderange\n\tmakedhcp <noderange> [-s statements]\n\tmakedhcp -q\n\tmakedhcp [-h|--help]";
 
-
-# is this ubuntu ?
-if ($distro =~ /ubuntu.*/) {
-    if (-e '/etc/dhcp/') {
-        $dhcpconffile = '/etc/dhcp/dhcpd.conf';
-    }
-    else {
-        $dhcpconffile = '/etc/dhcp3/dhcpd.conf';
-    }
-}
 
 #-------------------------------------------------------
 

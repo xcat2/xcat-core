@@ -627,14 +627,8 @@ sub setup_DHCP
         # start. makedhcp -n starts it.
         if ($dhcpservice eq 'dhcp') {
             require xCAT::DHCP::Backend::ISC;
-            my ($conf) = grep { -f $_ } ('/etc/dhcp/dhcpd.conf', '/etc/dhcp3/dhcpd.conf');
-            my $text;
-            if ($conf and open(my $fh, '<', $conf)) {
-                local $/;
-                $text = <$fh>;
-                close($fh);
-            }
-            return 0 unless xCAT::DHCP::Backend::ISC->config_declares_subnet($text);
+            return 0 unless xCAT::DHCP::Backend::ISC->conf_file_declares_subnet(
+                os => $^O, distro => xCAT::Utils->osver());
         }
         my $retcode = xCAT::Utils->checkservicestatus($dhcpservice);
         if ($retcode != 0) {
