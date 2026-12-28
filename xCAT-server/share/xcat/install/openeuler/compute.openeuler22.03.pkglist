@@ -1,2 +1,2 @@
-#INCLUDE:compute.openeuler.pkglist#
+#INCLUDE:${XCATROOT}/share/xcat/install/openeuler/compute.openeuler.pkglist#
 systemd-pam
