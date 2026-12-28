@@ -72,7 +72,9 @@ if ($^O eq 'linux')
 =head3 synced_paths
 
     Descriptions:
-        The paths on the destination that a synclist copy writes.
+        The paths on the destination that a synclist copy writes. rsync copies a
+        source directory with a trailing slash as its entries, so the entries of
+        that local directory name the paths.
     Arguments:
         $dest - the destDir_srcFile hash of remote_copy_command
     Returns:
@@ -87,8 +89,13 @@ sub synced_paths
     my %paths;
     foreach my $dir (keys %{$dest}) {
         foreach my $src (@{ $dest->{$dir}{'same_dest_name'} || [] }) {
-            (my $base = $src) =~ s{/+$}{};
-            $base =~ s{.*/}{};
+            if ($src =~ m{/$}) {
+                opendir(my $dh, $src) or next;
+                $paths{"$dir/$_"} = 1 foreach grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+                closedir($dh);
+                next;
+            }
+            (my $base = $src) =~ s{.*/}{};
             $paths{"$dir/$base"} = 1 if length($base);
         }
         $paths{"$dir/$_"} = 1 foreach values %{ $dest->{$dir}{'diff_dest_name'} || {} };
