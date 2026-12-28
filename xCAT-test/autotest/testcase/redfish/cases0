@@ -85,16 +85,10 @@ description:a wrong BMC password fails the login with the 401 status of the BMC
 Attribute: $$CN-a node with mgt=redfish and a row in the openbmc table
 label:cn_bmc_ready,hctrl_redfish
 hcp:redfish
-cmd:gettab node=$$CN openbmc.password > /tmp/redfish_wrong_password.saved
-check:rc==0
-cmd:chtab node=$$CN openbmc.password=xcat-not-the-password
-check:rc==0
-cmd:rpower $$CN stat
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/redfish/with_attr.sh $$CN openbmc.password xcat-not-the-password rpower $$CN stat
 check:rc!=0
 check:output=~$$CN: .*401
-cmd:chtab node=$$CN openbmc.password=$(cat /tmp/redfish_wrong_password.saved)
-check:rc==0
-cmd:rm -f /tmp/redfish_wrong_password.saved
+check:output!~with_attr:
 cmd:rpower $$CN stat
 check:rc==0
 end
@@ -104,16 +98,10 @@ description:a BMC address that answers nothing fails the login with a connection
 Attribute: $$CN-a node with mgt=redfish and a row in the openbmc table
 label:cn_bmc_ready,hctrl_redfish
 hcp:redfish
-cmd:gettab node=$$CN openbmc.bmc > /tmp/redfish_unreachable_bmc.saved
-check:rc==0
-cmd:chtab node=$$CN openbmc.bmc=192.0.2.1
-check:rc==0
-cmd:rpower $$CN stat
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/redfish/with_attr.sh $$CN openbmc.bmc 192.0.2.1 rpower $$CN stat
 check:rc!=0
 check:output=~Login to BMC failed: Can't connect to
-cmd:chtab node=$$CN openbmc.bmc=$(cat /tmp/redfish_unreachable_bmc.saved)
-check:rc==0
-cmd:rm -f /tmp/redfish_unreachable_bmc.saved
+check:output!~with_attr:
 cmd:rpower $$CN stat
 check:rc==0
 end
