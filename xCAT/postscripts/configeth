@@ -364,6 +364,13 @@ write_netplan_dns(){
     _netplan_render "$nic"
 }
 
+# dhclient_lease_option <lease file> <option> -- print the value of the last "option <option>"
+# line in a dhclient lease. The quotes and the spaces go, so a list comes out comma-separated.
+dhclient_lease_option(){
+    awk -v opt="$2" '$1 == "option" && $2 == opt { $1 = ""; $2 = ""; v = $0 }
+        END { gsub(/[";[:space:]]/, "", v); print v }' "$1"
+}
+
 # write_netplan_install_nic <nic> <ip> <mask> <gateway> <mtu> <dns> <search> -- write the
 # static drop-in that replaces the DHCP configuration of the install NIC (configeth -s).
 write_netplan_install_nic(){
@@ -1141,6 +1148,11 @@ elif [ "$1" = "-s" ];then
             str_inst_ip=`grep fixed-address $str_lease_file | tail -n 1 | awk '{print $2}' | sed 's/;$//'`
             str_inst_mask=`grep subnet-mask $str_lease_file | tail -n 1 | awk '{print $3}' | sed 's/;$//'`
             str_inst_gateway=`grep routers $str_lease_file | tail -n 1 | awk '{print $3}' | sed 's/;$//'`
+            str_inst_dns=$(dhclient_lease_option "$str_lease_file" domain-name-servers)
+            str_inst_dns_search=$(dhclient_lease_option "$str_lease_file" domain-search)
+            if [ -z "$str_inst_dns_search" ];then
+                str_inst_dns_search=$(dhclient_lease_option "$str_lease_file" domain-name)
+            fi
         else
             if [ -n "$MACADDRESS" ];then
                 str_inst_mac=$MACADDRESS
@@ -1278,8 +1290,8 @@ elif [ "$1" = "-s" ];then
     #has to be written as a netplan drop-in too -- this is the path confignetwork takes for
     #every provisioned node, and leaving it on interfaces.d configured nothing (issue #7454)
     if [ -f "/etc/debian_version" ] && [ "$netplan_active" = "1" ];then
-        # The DHCP lease of the install NIC is the only source of its name servers, and the
-        # static drop-in turns DHCP off. Carry them over from the node's own settings.
+        # The static drop-in turns DHCP off, so it has to name the servers the lease gave.
+        # NAMESERVERS and DOMAIN fill only what the lease does not carry.
         write_netplan_install_nic "${str_inst_nic}" "${str_inst_ip}" "${str_inst_mask}" \
             "${str_inst_gateway}" "${str_inst_mtu}" \
             "${str_inst_dns:-$NAMESERVERS}" "${str_inst_dns_search:-$DOMAIN}"
