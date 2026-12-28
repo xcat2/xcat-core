@@ -80,4 +80,24 @@ is(imgutils::selinux_policy_type("$dir/injected"), undef,
 is(imgutils::selinux_policy_type("$dir/absent"), undef,
     'an absent config yields no policy type');
 
+# A rootimg that carries a policy must be relabelled, so a failed setfiles stops
+# the build instead of leaving the types rpm wrote.
+{
+    no warnings 'redefine';
+    my $img = tempdir(CLEANUP => 1);
+    mkdir("$img/etc");
+    mkdir("$img/etc/selinux");
+    write_text("$img/etc/selinux/config", "SELINUX=enforcing\nSELINUXTYPE=targeted\n");
+    local *imgutils::selinux_policy_type = sub { 'targeted' };
+    my $ran;
+    local *imgutils::run_shell = sub { $ran = shift; return 13 << 8 };
+    eval { imgutils::relabel_rootimg($img) };
+    like($ran, qr/^setfiles -r \Q$img\E /, 'the build runs setfiles on the rootimg');
+    like($@, qr/setfiles failed to relabel \Q$img\E, exit status 13/,
+        'a setfiles exit status of 13 stops the build with the error');
+
+    local *imgutils::run_shell = sub { return 0 };
+    ok(eval { imgutils::relabel_rootimg($img); 1 }, 'a relabel that succeeds lets the build go on');
+}
+
 done_testing();

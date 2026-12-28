@@ -192,8 +192,17 @@ sub relabel_rootimg {
     return unless -e "$rootimg_dir/etc/selinux/config";
     my $command = chroot_relabel_command($rootimg_dir, selinux_policy_type());
     return unless $command;
-    system("$command >/dev/null 2>&1");
+    my $status = run_shell("$command >/dev/null");
+    return unless $status;
+    my $reason = $status == -1 ? "cannot start: $!" : "exit status " . ($status >> 8);
+    die("Error: setfiles failed to relabel $rootimg_dir, $reason.\n");
     return;
+}
+
+# The unit tests replace this sub to give a command status.
+sub run_shell {
+    my ($command) = @_;
+    return system($command);
 }
 
 sub disable_vendor_repositories {
