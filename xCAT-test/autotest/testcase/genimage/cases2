@@ -30,8 +30,9 @@ cmd:selinuxenabled
 check:rc==0
 cmd:copycds $$ISO
 check:rc==0
-cmd:if [ -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg ]; then mv -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak; fi
-cmd:genimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh save /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute
+check:rc==0
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh saved /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute && genimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
 cmd:test -e /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/etc/selinux/config
 check:rc==0
@@ -41,7 +42,8 @@ check:output=~:passwd_file_t:
 cmd:stat -c %C /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/var/run
 check:rc==0
 check:output=~:var_run_t:
-cmd:if [ -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak ]; then rm -rf /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg && mv -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg; fi
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh restore /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute
+check:rc==0
 end
 
 start:diskless_node_keeps_file_capabilities
@@ -151,14 +153,15 @@ cmd:makedhcp -a
 check:rc==0
 cmd:/opt/xcat/share/xcat/tools/autotest/testcase/commoncmd/copycds_once.sh __GETNODEATTR($$CN,os)__ $$ISO
 check:rc==0
-cmd:if [ -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg ]; then mv -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak; fi
-cmd:genimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh save /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute
 check:rc==0
-cmd:cp /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/true /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-xattr
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh saved /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute && genimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
-cmd:setfattr -n user.xcattest -v tarvalue /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-xattr
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh saved /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute && cp /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/true /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-xattr
 check:rc==0
-cmd:packimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh saved /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute && setfattr -n user.xcattest -v tarvalue /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-xattr
+check:rc==0
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh saved /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute && packimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
 cmd:if [ "__GETNODEATTR($$CN,mgt)__" = "kvm" ]; then rpower $$CN off; rmvm $$CN -f -p; mkvm $$CN -s 30G -f; fi
 check:rc==0
@@ -175,7 +178,8 @@ check:output=~:var_run_t:
 cmd:xdsh $$CN getfattr --only-values -n user.xcattest /usr/bin/xcattest-xattr
 check:rc==0
 check:output=~tarvalue
-cmd:if [ -d /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak ]; then rm -rf /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg && mv -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.selinuxbak /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg; fi
+cmd:/opt/xcat/share/xcat/tools/autotest/testcase/genimage/rootimg_backup.sh restore /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute
+check:rc==0
 cmd:packimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
 cmd:if [ -x /usr/bin/goconserver ]; then makegocons -d $$CN; else makeconservercf -d $$CN; fi
