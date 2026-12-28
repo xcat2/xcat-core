@@ -143,7 +143,109 @@ sub agama_boot_args
     # livenet fetches the live root over HTTP, and the repository is the copied media.
     return "root=live:$media/LiveOS/squashfs.img"
       . " inst.auto=$httpmethod://$authority/install/autoinst/$node"
-      . " inst.install_url=$media inst.finish=reboot rd.neednet=1 ip=dhcp";
+      . " inst.install_url=$media inst.finish=reboot rd.neednet=1";
+}
+
+#-------------------------------------------------------
+
+=head3 agama_network_args
+
+    Descriptions: The dracut ip= argument that configures the installer network of an
+                  Agama install. nm-initrd-generator reads it. The linuxrc hostip= arguments
+                  have no effect on Agama.
+    Arguments: a hash reference: mac, hostname, nameservers (array reference),
+               and ipv4 { ip, netmask, gateway } for a static IPv4 node,
+               or ipv6 { ip, prefix, gateway } for an IPv6-only node
+    Returns: the arguments. A node with no static address gets ip=dhcp.
+=cut
+
+#-------------------------------------------------------
+sub agama_network_args
+{
+    my ($net) = @_;
+
+    my ($v6, $cfg) = $net->{ipv6} ? (1, $net->{ipv6}) : (0, $net->{ipv4});
+    return ('ip=dhcp') unless $cfg && $cfg->{ip};
+
+    # dracut separates the fields with colons, so an IPv6 address is bracketed.
+    my $addr = sub { my ($a) = @_; return '' unless defined($a) && length($a); return $v6 ? "[$a]" : $a; };
+    my $iface = defined($net->{mac}) ? lc($net->{mac}) : '';
+    $iface =~ s/:/-/g;
+    my @dns = grep { defined($_) && length($_) && ($v6 ? /:/ : !/:/) } @{ $net->{nameservers} || [] };
+    splice(@dns, 2);
+
+    my @fields = (
+        $addr->($cfg->{ip}), '', $addr->($cfg->{gateway}),
+        $v6 ? $cfg->{prefix} : $cfg->{netmask},
+        $net->{hostname} // '', $iface, 'none', map { $addr->($_) } @dns
+    );
+    return ('ip=' . join(':', @fields));
+}
+
+#-------------------------------------------------------
+
+=head3 _static_ipv4_nameservers
+
+    Descriptions: The IPv4 name servers of a node, with <xcatmaster> resolved.
+    Arguments: the node, the gateway of the node
+    Returns: the addresses
+=cut
+
+#-------------------------------------------------------
+sub _static_ipv4_nameservers
+{
+    my ($node, $gateway) = @_;
+    my %nameservers = %{ xCAT::NetworkUtils->getNodeNameservers([$node]) };
+    my @ips;
+    foreach (split(",", $nameservers{$node} // '')) {
+        my $ip;
+        if ($_ eq '<xcatmaster>') {
+            my @ipd = xCAT::NetworkUtils->my_ip_facing($gateway);
+            unless ($ipd[0]) { $ip = $ipd[1]; }
+        } else {
+            (undef, $ip) = xCAT::NetworkUtils->gethostnameandip($_);
+        }
+        push @ips, $ip;
+    }
+    return @ips;
+}
+
+#-------------------------------------------------------
+
+=head3 _agama_node_network
+
+    Descriptions: Read the agama_network_args input of a node from the xCAT tables.
+    Arguments: the node, the MAC of its install NIC
+    Returns: the hash reference, or undef when a static node has no address
+=cut
+
+#-------------------------------------------------------
+sub _agama_node_network
+{
+    my ($node, $mac) = @_;
+    my %net = (mac => $mac);
+
+    if (xCAT::NetworkUtils->node_is_ipv6_only($node)) {
+        my ($ip, $hostname, $gateway, $prefix) = xCAT::NetworkUtils->getNodeNetworkCfg6($node);
+        return unless $ip && defined($prefix) && $prefix =~ /^\d+$/ && $prefix <= 128;
+        $gateway = xCAT::NetworkUtils->ipv6_server_for_node($node, $gateway)
+          if defined($gateway) && length($gateway);
+        my $servers = xCAT::NetworkUtils->getNodeNameservers([$node]);
+        $net{hostname}    = $hostname;
+        $net{ipv6}        = { ip => $ip, prefix => $prefix, gateway => $gateway };
+        $net{nameservers} = [ split(/,/, ($servers ? $servers->{$node} : undef) // '') ];
+    } elsif ($::XCATSITEVALS{managedaddressmode} =~ /static/) {
+        my ($ip, $hostname, $gateway, $netmask) = xCAT::NetworkUtils->getNodeNetworkCfg($node);
+        return unless $ip;
+        if ($gateway eq '<xcatmaster>') {
+            my @gatewayd = xCAT::NetworkUtils->my_ip_facing($ip);
+            unless ($gatewayd[0]) { $gateway = $gatewayd[1]; }
+        }
+        $net{hostname}    = $hostname;
+        $net{ipv4}        = { ip => $ip, netmask => $netmask, gateway => $gateway };
+        $net{nameservers} = [ _static_ipv4_nameservers($node, $gateway) ];
+    }
+    return \%net;
 }
 
 #-------------------------------------------------------
@@ -1351,7 +1453,14 @@ sub mkinstall
                 $kcmdline .= " $net_params->{netdevice} ";
             }
 
-            if ( xCAT::NetworkUtils->node_is_ipv6_only($node) ) {
+            if (_uses_agama($os)) {
+                my $net = _agama_node_network($node, $mac);
+                unless ($net) {
+                    xCAT::MsgUtils->report_node_error($callback, $node, "cannot resolve the ip address of $node");
+                    next;
+                }
+                $kcmdline .= ' ' . join(' ', agama_network_args($net)) . ' ';
+            } elsif ( xCAT::NetworkUtils->node_is_ipv6_only($node) ) {
                 my @ipv6_args = static_ipv6_boot_args($node);
                 $kcmdline .= ' ' . join( ' ', @ipv6_args ) . ' ' if @ipv6_args;
             }
@@ -1364,7 +1473,7 @@ sub mkinstall
 
             #if site.managedaddressmode=static, specify the network configuration as kernel options
             #to avoid multicast dhcp
-            if ($::XCATSITEVALS{managedaddressmode} =~ /static/) {
+            if (!_uses_agama($os) && $::XCATSITEVALS{managedaddressmode} =~ /static/) {
                 my ($ipaddr, $hostname, $gateway, $netmask) = xCAT::NetworkUtils->getNodeNetworkCfg($node);
                 unless ($ipaddr) {
                     xCAT::MsgUtils->report_node_error($callback, $node, "cannot resolve the ip address of $node");
@@ -1377,21 +1486,7 @@ sub mkinstall
                 $kcmdline .= " hostip=$ipaddr netmask=$netmask gateway=$gateway  hostname=$hostname ";
 
 
-                my %nameservers = %{ xCAT::NetworkUtils->getNodeNameservers([$node]) };
-                my @nameserverARR = split(",", $nameservers{$node});
-                my @nameserversIP;
-                foreach (@nameserverARR)
-                {
-                    my $ip;
-                    if ($_ eq '<xcatmaster>') {
-                        my @ipd = xCAT::NetworkUtils->my_ip_facing($gateway);
-                        unless ($ipd[0]) { $ip = $ipd[1]; }
-                    } else {
-                        (undef, $ip) = xCAT::NetworkUtils->gethostnameandip($_);
-                    }
-                    push @nameserversIP, $ip;
-
-                }
+                my @nameserversIP = _static_ipv4_nameservers($node, $gateway);
 
                 if (scalar @nameserversIP) {
                     $kcmdline .= " Nameserver=" . join(",", @nameserversIP);
