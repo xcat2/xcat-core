@@ -14,3 +14,16 @@ rootimg_matches_checksum() {
     echo "$1 does not match $1.sha256"
     return 1
 }
+
+# tmpfs stores user.* extended attributes only from Linux 6.6, and tar reports each one it cannot set.
+# Prints the tar option that skips them when the new root $1 refuses one, or when no setfattr can ask.
+rootimg_user_xattrs_option() {
+    rootimg_probe="$1/.xcat-user-xattr-probe"
+    if : >"$rootimg_probe" 2>/dev/null && setfattr -n user.xcat -v 1 "$rootimg_probe" 2>/dev/null; then
+        rm -f "$rootimg_probe"
+        return 0
+    fi
+    rm -f "$rootimg_probe"
+    echo "$1 does not store user extended attributes, so the node does not get them" >&2
+    echo "--xattrs-exclude=user.*"
+}

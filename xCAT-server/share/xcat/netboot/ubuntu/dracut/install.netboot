@@ -3,6 +3,8 @@ echo $drivers
 dracut_install wget tar cpio gzip dash modprobe touch echo cut wc xz sha256sum
 dracut_install grep hostname awk egrep dirname expr ip sed tr cat
 dracut_install mount.nfs
+# xcatroot asks setfattr whether the new root stores user extended attributes.
+inst_multiple -o setfattr
 inst "$moddir/xcatroot" "/sbin/xcatroot"
 inst_hook cmdline 10 "$moddir/xcat-cmdline.sh"
 [ -r "$moddir/xcat-rootimg-checksum.sh" ] || { echo "Cannot read $moddir/xcat-rootimg-checksum.sh" >&2; exit 1; }

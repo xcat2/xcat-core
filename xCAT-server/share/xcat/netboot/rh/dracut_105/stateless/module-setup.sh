@@ -20,6 +20,8 @@ install() {
         grep ifconfig hostname awk egrep dirname expr \
         mount.nfs parted mke2fs bc mkswap swapon chmod mkfs mkfs.ext4 mkfs.xfs xfs_db \
         ethtool
+    # xcatroot asks setfattr whether the new root stores user extended attributes.
+    inst_multiple -o setfattr
 
     # xCAT helper scripts
     inst_script "$moddir/xcatroot" "/sbin/xcatroot"
