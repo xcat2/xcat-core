@@ -39,6 +39,11 @@ sub build_deb {
         }
         write_binary("$work/Gitinfo", "lifecycle-test\n") unless -f "$work/Gitinfo";
     }
+    if ($package eq 'xCAT' && -f "$source/xCAT-genesis-scripts/usr/bin/bmcsetup") {
+        make_path("$work/xCAT-genesis-scripts/usr/bin");
+        copy("$source/xCAT-genesis-scripts/usr/bin/bmcsetup", "$work/xCAT-genesis-scripts/usr/bin/bmcsetup")
+            or die "copy bmcsetup: $!";
+    }
     if ($package eq 'xCAT-genesis-scripts') {
         my $arch = checked('dpkg-architecture', '-qDEB_HOST_ARCH');
         chomp $arch;

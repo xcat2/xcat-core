@@ -5,6 +5,7 @@ load 'helpers/script_sandbox'
 setup_genesis_sandbox()
 {
     setup_filesystem_sandbox || return
+    genesis_command=(/bin/bash /run/script)
     local utility source
     for utility in bash cat cp awk grep sed sort tr tail rm wc cut head uname timeout; do
         PATH=/usr/bin:/bin type -P "$utility" >/dev/null || {
@@ -12,7 +13,7 @@ setup_genesis_sandbox()
             return 1
         }
     done
-    source=$(repo_path "xCAT-genesis-scripts/usr/bin/$1")
+    source=${2:-$(repo_path "xCAT-genesis-scripts/usr/bin/$1")}
     [ -r "$source" ] || {
         echo "Required Genesis script is unreadable: $source" >&2
         return 1
@@ -45,7 +46,7 @@ run_genesis()
         alternate_status=$((expected_status - 128))
     fi
     # A slow host needs over 30 s for one run. GENESIS_SANDBOX_TIMEOUT overrides the cap.
-    run "${sandbox[@]}" "$@" timeout "${GENESIS_SANDBOX_TIMEOUT:-120}" /bin/bash /run/script </dev/null
+    run "${sandbox[@]}" "$@" timeout "${GENESIS_SANDBOX_TIMEOUT:-120}" "${genesis_command[@]}" </dev/null
     if [ "$status" -ne "$expected_status" ] && [ "$status" -ne "$alternate_status" ]; then
         printf 'Expected exit %s or %s, got %s\n%s\n' \
             "$expected_status" "$alternate_status" "$status" "$output" >&2
