@@ -10,7 +10,10 @@ URL=http://$SERVER:80//install/netboot/rhels9/x86_64/compute/$NAME
 setup()
 {
     command -v sha256sum >/dev/null || skip 'sha256sum is required'
-    export FX="$BATS_TEST_TMPDIR/fx"
+    : "${BATS_TEST_TMPDIR:?bats-core 1.4 or newer is required}"
+    # Bats 1.5 can include a repeated slash that the receiver's working directory omits.
+    FX="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fx"
+    export FX
     mkdir -p "$FX/bin" "$FX/root"
     head -c 300000 /dev/urandom >"$FX/payload"
     SHA=$(sha256sum "$FX/payload")
@@ -259,6 +262,8 @@ not_received()
 
 @test 'a UFTP transfer puts the image in place' {
     ack start_in=0 timeout=5
+    # Keep status polls beyond the 5s timeout plus 2s grace so only the transfer URL is logged.
+    XCAT_UFTP_POLL=10
     run fetch
     [ "$status" -eq 0 ]
     received

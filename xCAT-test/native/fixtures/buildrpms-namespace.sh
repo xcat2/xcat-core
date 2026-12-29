@@ -10,6 +10,11 @@ for file in passwd group nsswitch.conf ld.so.cache machine-id; do
     [ ! -f "/etc/$file" ] || /bin/cp "/etc/$file" "$etc/$file"
 done
 /bin/cp "$BUILD_FIXTURE/os-release" "$etc/os-release"
+# On EL8, /usr/bin/python3 resolves through /etc/alternatives.
+if [ -L /etc/alternatives/python3 ]; then
+    mkdir -p "$etc/alternatives"
+    /bin/cp -P /etc/alternatives/python3 "$etc/alternatives/"
+fi
 mount --bind "$etc" /etc
 mount --bind "$BUILD_FIXTURE/locks" /var/lock
 if [ -d "$BUILD_FIXTURE/repos" ]; then

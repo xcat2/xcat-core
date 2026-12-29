@@ -69,9 +69,10 @@ reap children created by deliberate-fault tests.
 
 ## Genesis sandbox prerequisites
 
-`genesis_bmcsetup_users.bats`, `genesis_getadapter.bats` and
-`genesis_discovery_uuid.bats` run the complete checkout scripts with private
-filesystem, process, and network namespaces. They replace hardware and
+`genesis_bmcsetup_users.bats`, `genesis_getadapter.bats`,
+`genesis_getcert_missing_openssl.bats` and `genesis_discovery_uuid.bats`
+run the complete checkout scripts with private filesystem, process,
+and network namespaces. They replace hardware and
 transport commands, not the scripts under test. The fixtures do not contact a
 BMC or transmit an adapter or discovery request.
 

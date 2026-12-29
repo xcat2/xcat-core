@@ -9,23 +9,31 @@ use File::Temp qw(tempdir);
 use FindBin;
 use JSON::PP;
 use Test::More;
+use lib "$FindBin::Bin/../../perl-xCAT";
+use xCAT::CommandUtils;
 
 plan skip_all => 'requires Linux root with mount and network namespaces'
     unless $^O eq 'linux' && $> == 0;
 plan skip_all => 'mount and network namespaces unavailable'
     if system('unshare -mn -- true >/dev/null 2>&1');
-plan skip_all => 'requires native sysctl, grep and sed'
-    if system('command -v sysctl grep sed >/dev/null');
+my $tool_path = '/usr/sbin:/usr/bin:/sbin:/bin';
+for my $tool (qw(sysctl grep sed)) {
+    plan skip_all => "requires native $tool"
+        unless xCAT::CommandUtils::find_executable($tool, path => $tool_path);
+}
 my $source = $ENV{XCAT_FORWARD_SOURCE_ROOT} || abs_path("$FindBin::Bin/../..");
 my $tmp = tempdir(DIR => '/var/tmp', CLEANUP => !$ENV{XCAT_FORWARD_KEEP});
 diag("fixtures: $tmp") if $ENV{XCAT_FORWARD_KEEP};
 make_path("$tmp/bin");
 
-my $host_config = read_binary('/etc/sysctl.conf');
+sub host_config {
+    return -e '/etc/sysctl.conf' ? scalar read_binary('/etc/sysctl.conf') : undef;
+}
+
+my $host_config = host_config();
 my $host_forwarding = read_binary('/proc/sys/net/ipv4/ip_forward');
 my $host_mount = readlink('/proc/self/ns/mnt');
 my $host_net = readlink('/proc/self/ns/net');
-my $sysctl = `command -v sysctl`; chomp $sysctl;
 
 write_binary("$tmp/bin/no", <<'SH');
 #!/bin/sh
@@ -39,7 +47,7 @@ set -eu
 [ "$(readlink /proc/self/ns/net)" != "$XCAT_FORWARD_HOST_NET" ]
 mount --make-rprivate /
 mount --bind "$XCAT_FORWARD_FIXTURE/etc" /etc
-"$XCAT_FORWARD_SYSCTL" -qw net.ipv4.ip_forward="$XCAT_FORWARD_INITIAL"
+sysctl -qw net.ipv4.ip_forward="$XCAT_FORWARD_INITIAL"
 exec /usr/bin/perl "$XCAT_FORWARD_RUNNER"
 SH
 write_binary("$tmp/call-helper.pl", <<'CHILD');
@@ -103,10 +111,10 @@ for my $case (@cases) {
         local %ENV = (%ENV, XCAT_FORWARD_SOURCE_ROOT => $source,
             XCAT_FORWARD_FIXTURE => $fixture, XCAT_FORWARD_RUNNER => "$tmp/call-helper.pl",
             XCAT_FORWARD_HOST_MOUNT => $host_mount, XCAT_FORWARD_HOST_NET => $host_net,
-            XCAT_FORWARD_SYSCTL => $sysctl, XCAT_FORWARD_INITIAL => 1 - $enable,
+            XCAT_FORWARD_INITIAL => 1 - $enable,
             XCAT_FORWARD_ENABLE => $enable, XCAT_FORWARD_AIX => $aix || 0,
             XCAT_FORWARD_AIX_RC => $aix_status || 0,
-            PATH => "$tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL => 'C');
+            PATH => "$tmp/bin:$tool_path", LC_ALL => 'C');
         for my $pass (1, 2) {
             my $pid = fork(); die $! unless defined $pid;
             if (!$pid) {
@@ -136,7 +144,7 @@ for my $case (@cases) {
         }
     };
 }
-is(read_binary('/etc/sysctl.conf'), $host_config, 'host sysctl configuration is unchanged');
+is(host_config(), $host_config, 'host sysctl configuration is unchanged');
 is(read_binary('/proc/sys/net/ipv4/ip_forward'), $host_forwarding, 'host forwarding state is unchanged');
 is(readlink('/proc/self/ns/mnt'), $host_mount, 'test process retained its original mount namespace');
 is(readlink('/proc/self/ns/net'), $host_net, 'test process retained its original network namespace');

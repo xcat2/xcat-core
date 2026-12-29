@@ -18,6 +18,8 @@ my $source = $ENV{XCAT_NETWORK_SOURCE_ROOT} || abs_path("$FindBin::Bin/../..");
 my $tmp = tempdir(CLEANUP => 1);
 my $bin = "$tmp/bin";
 make_path($bin);
+# The private /etc hides the alternatives link for awk on Debian and Ubuntu.
+symlink(abs_path('/usr/bin/awk'), "$bin/awk") or die $!;
 
 sub read_file {
     my ($path) = @_;

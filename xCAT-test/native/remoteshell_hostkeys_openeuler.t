@@ -84,7 +84,8 @@ for my $case (
 ) {
     my ($label, $osver, $id, $group, $existing, $fail_command, $fail_type) = @$case;
     my $fixture = tempdir(DIR => $tmp, CLEANUP => 1);
-    make_path(map { "$fixture/$_" } qw(etc/ssh root tmp));
+    make_path(map { "$fixture/$_" } qw(etc/ssh etc/systemd/system root tmp));
+    write_binary("$fixture/etc/systemd/system/sshd.service", "[Service]\n");
     write_binary("$fixture/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n");
     write_binary("$fixture/etc/group", "root:x:0:\n" . ($group ? "ssh_keys:x:4242:\n" : ''));
     write_binary("$fixture/etc/nsswitch.conf", "passwd: files\ngroup: files\n");
