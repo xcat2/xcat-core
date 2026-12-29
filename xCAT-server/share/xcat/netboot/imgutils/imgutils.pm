@@ -161,11 +161,17 @@ sub skip_kdump_without_dump_memory {
     close($fh) or die "Cannot write $dropin_dir/xcat-dump-memory.conf: $!\n";
 }
 
+sub boot_kernel {
+    my ($rootimg_dir, $kernelver, @fallback) = @_;
+    my ($kernel) = grep { -e $_ } map { "$rootimg_dir/$_" }
+      ("boot/vmlinux-$kernelver", "boot/vmlinuz-$kernelver", "boot/image-$kernelver", @fallback);
+    die("couldn't find the kernel file matched $kernelver in $rootimg_dir/boot\n") unless $kernel;
+    return $kernel;
+}
+
 sub copy_kernel {
     my ($rootimg_dir, $kernelver, $dir) = @_;
-    my ($kernel) = grep { -e $_ } map { "$rootimg_dir/$_" }
-      ("boot/vmlinux-$kernelver", "boot/vmlinuz-$kernelver", "boot/image-$kernelver", "lib/modules/$kernelver/vmlinuz");
-    die("couldn't find the kernel file matched $kernelver in $rootimg_dir/boot\n") unless $kernel;
+    my $kernel = boot_kernel($rootimg_dir, $kernelver, "lib/modules/$kernelver/vmlinuz");
     File::Copy::cp($kernel, "$dir/kernel") or die("Error: failed to copy the kernel to $dir: $!\n");
     return 1;
 }
