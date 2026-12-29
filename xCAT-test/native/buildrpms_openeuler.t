@@ -74,7 +74,13 @@ like($install->{commands}, qr/--setopt=\*\.gpgcheck=1/, 'native prerequisite ins
 like($install->{commands}, qr/--setopt=strict=1/, 'native prerequisite installation does not skip missing packages');
 like($install->{commands}, qr/\bsystemd-nspawn\b/, 'native prerequisites provide the mock isolation executable');
 my $el_install = run_builder('rocky', '9.6', '9.6', 'x86_64', '--install_deps');
+like($el_install->{commands}, qr/\bcrb\b/, 'Rocky Linux enables the generic CRB repository');
 like($el_install->{commands}, qr/epel-release-latest-10/, 'existing EL prerequisite repository choice is preserved');
+my $rhel_install = run_builder('rhel', '10.0', '10.0', 'ppc64le', '--install_deps');
+is($rhel_install->{status}, 0, 'RHEL prerequisite installation completes');
+like($rhel_install->{commands}, qr/^subscription-manager repos --enable[ =]codeready-builder-for-rhel-10-ppc64le-rpms$/m,
+    'RHEL enables CodeReady Builder for the host architecture');
+unlike($rhel_install->{commands}, qr/\bcrb\b/, 'RHEL does not enable the generic CRB repository');
 my $merge = run_builder('openEuler', '24.03 (LTS-SP3)', '24.03', 'x86_64', '--merge-core-repos');
 isnt($merge->{status}, 0, 'native flat repository assembly is rejected');
 like($merge->{stderr}, qr/openEuler repositories must retain their release and architecture/, 'native assembly error preserves the per-cell output contract');
@@ -110,9 +116,14 @@ sub run_builder {
         }
     }
     write_binary("$fixture/bin/dnf", "#!/bin/sh\nprintf '%s\\n' \"\$*\" >> \"\$BUILD_FIXTURE/commands\"\nexit \"\${BUILD_DNF_FAILURE:-0}\"\n");
+    write_binary("$fixture/bin/arch", "#!/bin/sh\necho \"\$BUILD_ARCH\"\n");
+    write_binary("$fixture/bin/subscription-manager", <<'SH');
+#!/bin/sh
+printf 'subscription-manager %s\n' "$*" >> "$BUILD_FIXTURE/commands"
+SH
     write_binary("$fixture/bin/systemctl", "#!/bin/sh\nexit 0\n");
     write_binary("$fixture/bin/rpmdev-setuptree", "#!/bin/sh\nexit 0\n");
-    chmod 0755, map {"$fixture/bin/$_"} qw(dnf systemctl rpmdev-setuptree);
+    chmod 0755, map {"$fixture/bin/$_"} qw(arch dnf subscription-manager systemctl rpmdev-setuptree);
     local %ENV = (%ENV, HOME => "$fixture/home", BUILD_FIXTURE => $fixture, BUILD_ARCH => $arch, PATH => "$fixture/bin:$ENV{PATH}");
     my $pid = fork();
     die $! unless defined $pid;

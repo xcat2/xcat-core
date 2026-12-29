@@ -8,7 +8,7 @@ use feature 'say';
 sub install_deps {
     system(<<"EOF");
     set -x
-    source /etc/os-release
+    . /etc/os-release
     xcat_mock_bootstrap_package=podman
     case "\$ID" in
         openEuler|openeuler)
