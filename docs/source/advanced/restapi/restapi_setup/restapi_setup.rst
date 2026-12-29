@@ -81,6 +81,18 @@ When accessing the REST API, the certificate CA must be specified and the FQDN o
 
 .. attention:: Some operations like 'create osimage' (i.e.  copycds) may require a longer time to complete  and may result in a "504 Gateway Timeout" error. To avoid this, modify the ``httpd.conf`` file and extend the timeout to a larger value: ``Timeout: 600``
 
+Query Table Rows
+================
+
+``GET /xcatws/tables/<table>/rows/<key>=<value>`` returns every row of the table that matches
+the keys. Before xCAT 2.21, the reply held only the first matching row. For example, this
+request returns every row of the ``networks`` table with a ``/28`` mask: ::
+
+    curl -X GET --cacert /root/ca-cert.pem 'https://<FQDN of xCAT MN>/xcatws/tables/networks/rows/mask=255.255.255.240?userName=<user>&userPW=<pw>&pretty=1'
+
+Only the REST API asks ``xcatd`` for every matching row. The reply of ``xcatd`` to other
+clients keeps the one-row form.
+
 Set Up an Account for Web Service Access
 ========================================
 
