@@ -1,5 +1,5 @@
 start:packimage_squashfs_keeps_file_capabilities
-description:packimage -m squashfs keeps the file capabilities of the rootimg
+description:packimage -m squashfs keeps the file capabilities and user extended attributes of the rootimg
 label:others,image
 os:Linux
 cmd:which mksquashfs
@@ -12,11 +12,16 @@ cmd:cp /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/comp
 check:rc==0
 cmd:setcap cap_net_raw+ep /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap
 check:rc==0
+cmd:setfattr -n user.xcattest -v sfsvalue /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap
+check:rc==0
 cmd:packimage -m squashfs __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
 cmd:sh -c 'd=$(mktemp -d) && mount -o loop,ro /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.sfs $d && getcap $d/usr/bin/xcattest-cap; rc=$?; umount $d; rmdir $d; exit $rc'
 check:rc==0
-check:output=~cap_net_raw=ep
+check:output=~cap_net_raw[=+]ep
+cmd:sh -c 'd=$(mktemp -d) && mount -o loop,ro /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.sfs $d && getfattr --only-values -n user.xcattest $d/usr/bin/xcattest-cap; rc=$?; umount $d; rmdir $d; exit $rc'
+check:rc==0
+check:output=~sfsvalue
 cmd:rm -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg.sfs
 cmd:packimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
@@ -80,7 +85,7 @@ check:rc==0
 check:output=~on / type tmpfs
 cmd:xdsh $$CN getcap /usr/bin/xcattest-cap
 check:rc==0
-check:output=~cap_net_raw=ep
+check:output=~cap_net_raw[=+]ep
 cmd:rm -f /install/netboot/__GETNODEATTR($$CN,os)__/__GETNODEATTR($$CN,arch)__/compute/rootimg/usr/bin/xcattest-cap
 cmd:packimage __GETNODEATTR($$CN,os)__-__GETNODEATTR($$CN,arch)__-netboot-compute
 check:rc==0
@@ -125,7 +130,7 @@ check:rc==0
 check:output=~on / type overlay
 cmd:xdsh $$CN getcap /usr/bin/xcattest-cap
 check:rc==0
-check:output=~cap_net_raw=ep
+check:output=~cap_net_raw[=+]ep
 cmd:xdsh $$CN getfattr --only-values -n user.xcattest /usr/bin/xcattest-cap
 check:rc==0
 check:output=~sfsvalue

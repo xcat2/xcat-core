@@ -318,6 +318,43 @@ xCAT-server/share/xcat/netboot/rh/dracut_105/stateless/xcatroot bash'
     check_each_script 'packed image' "$URL " 0 'did not ask for a check of rootimg.cpio.gz, so it is not checked'
 }
 
+# Serves the tree as rootimg.tar.gz. The tar stub records its arguments, and setfattr exits with $1.
+serve_tar_image()
+{
+    URL=${URL%/*}/rootimg.tar.gz
+    (cd "$FX/tree" && tar -czf "$FX/served/rootimg.tar.gz" .)
+    (cd "$FX/served" && sha256sum rootimg.tar.gz >rootimg.tar.gz.sha256)
+    cat >"$FX/bin/tar" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >>/fx/tar.args
+exec /usr/bin/tar "$@"
+SH
+    printf '#!/bin/sh\nexit %s\n' "$1" >"$FX/bin/setfattr"
+    chmod +x "$FX/bin/tar" "$FX/bin/setfattr"
+}
+
+# Every script extracts the tar image once, with the extended attribute options $1.
+check_tar_options()
+{
+    local options="$1" script shell
+    while read -r script shell; do
+        rm -f "$FX/tar.args"
+        run_xcatroot "$script" "$shell"
+        [ "$(cat "$FX/extracted" 2>/dev/null)" = 'packed image' ] || { echo "$script extracted: $(cat "$FX/extracted" 2>/dev/null)"; return 1; }
+        [ "$(cat "$FX/tar.args")" = "--selinux --xattrs-include=* $options-zxf /rootimg.tar.gz" ] || { echo "$script ran tar $(cat "$FX/tar.args")"; return 1; }
+    done <<<"$ALL_SCRIPTS"
+}
+
+@test 'a new root that refuses user extended attributes gets the tar image without them' {
+    serve_tar_image 1
+    check_tar_options '--xattrs-exclude=user.* '
+}
+
+@test 'a new root that stores user extended attributes gets the tar image with all of them' {
+    serve_tar_image 0
+    check_tar_options ''
+}
+
 @test 'an image received over UFTP that matches its checksum is extracted without an HTTP download' {
     SCRIPTS=$UFTP_SCRIPTS UFTP="xcat.uftp=1045 xcat.uftpfp=$FP"
     check_each_script 'packed image' "$URL.sha256 $TRANSFER $URL.sha256 " 0 'Received rootimg.cpio.gz over UFTP'
