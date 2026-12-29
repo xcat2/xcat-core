@@ -1,2 +1,4 @@
 #!/bin/bash
 instmods nfs sunrpc
+# xcatroot mounts a squashfs rootimg on a loop device, under an overlay.
+instmods loop squashfs overlay
