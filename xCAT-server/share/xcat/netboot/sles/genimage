@@ -186,6 +186,10 @@ unless ($osver and $profile) {
     usage();
     exit 1;
 }
+
+my $statelite = "$pathtofiles/../add-on/statelite/rc.statelite";
+xdie "Cannot read $statelite\n" unless -f $statelite && -r $statelite;
+
 my @ndrivers;
 my @default_ndrivers = imgutils::default_net_drivers('sles', $arch);
 
@@ -655,6 +659,11 @@ unless ($onlyinitrd) {
 }
 unlink "/tmp/genimage.$$.yum.conf";
 
+# Install the required script before replacing the kernel.
+mkpath "$rootimg_dir/etc/init.d";
+system('cp', '-T', $statelite, "$rootimg_dir/etc/init.d/statelite") == 0
+  or xdie "Cannot copy $statelite into $rootimg_dir/etc/init.d\n";
+
 # added dracut mode
 if ((-d "$rootimg_dir/usr/share/dracut") or (-d "$rootimg_dir/usr/lib/dracut")) {
     $dracutmode = 1;
@@ -873,13 +882,6 @@ mkpath "$rootimg_dir/.sllocal/log";         # create place for localdisk log
 
 mkpath "$rootimg_dir/root/.ssh"; # create place for NFS mounts for ssh; #TODO is necessary?
 
-# this script will get the directories;
-# TODO: it seems it is re-copied in liteimg.pm
-unless (-r "$pathtofiles/../add-on/statelite/rc.statelite") {
-    print "Can't find $pathtofiles/../add-on/statelite/rc.statelite!\n";
-    exit;
-}
-system("cp $pathtofiles/../add-on/statelite/rc.statelite $rootimg_dir/etc/init.d/statelite");
 system("cp $pathtofiles/../add-on/statelite/rc.localdisk $rootimg_dir/etc/init.d/localdisk");
 imgutils::mask_sysv_helpers($rootimg_dir, qw(statelite localdisk));
 

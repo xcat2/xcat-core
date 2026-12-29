@@ -194,31 +194,37 @@ sub publish_staged_boot_files {
             die("Error: failed to preserve the previous $what: $!\n");
         }
     }
+    # A second signal must not interrupt rollback.
+    my $failure;
+    local $SIG{INT} = local $SIG{TERM} = sub { $failure ||= "Interrupted while publishing boot files" };
     my @published;
     foreach my $file (@files) {
+        last if $failure;
         my ($name, $what) = @$file;
         if (rename("$native_bootdir/$name", "$destdir/$name")) {
             push @published, $file;
             next;
         }
-        my $error = $!;
+        $failure = "Error: failed to publish the $what: $!";
         # NFS can apply a rename and still report a failure, so put back a staged file that is gone.
-        my @attempted = (-e "$native_bootdir/$name" || -l "$native_bootdir/$name") ? () : ($file);
-        my @failed;
-        foreach my $done (@attempted, reverse @published) {
-            my ($done_name, $done_what) = @$done;
-            my $restored = $backup{$done_name}
-              ? rename("$native_bootdir/previous-$done_name", "$destdir/$done_name")
-              : unlink("$destdir/$done_name");
-            push @failed, "$done_what rollback failed: $!" unless $restored;
-        }
-        if (@failed) {
-            $native_bootdir->unlink_on_destroy(0);
-            die("Error: failed to publish the $what: $error; " . join('; ', @failed) . ". Boot files retained in $native_bootdir\n");
-        }
-        die("Error: failed to publish the $what: $error\n");
+        push @published, $file unless -e "$native_bootdir/$name" || -l "$native_bootdir/$name";
+        last;
     }
-    return 1;
+    return 1 unless $failure;
+
+    my @failed;
+    foreach my $done (reverse @published) {
+        my ($name, $what) = @$done;
+        my $restored = $backup{$name}
+          ? rename("$native_bootdir/previous-$name", "$destdir/$name")
+          : unlink("$destdir/$name");
+        push @failed, "$what rollback failed: $!" unless $restored;
+    }
+    if (@failed) {
+        $native_bootdir->unlink_on_destroy(0);
+        die("$failure; " . join('; ', @failed) . ". Boot files retained in $native_bootdir\n");
+    }
+    die("$failure\n");
 }
 
 # Puts the UFTP fetch helper in the xCAT dracut module of an initial ramdisk when $wanted is true and the image has the

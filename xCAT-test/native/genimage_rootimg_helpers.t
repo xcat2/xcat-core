@@ -63,8 +63,8 @@ SH
         my @args = ('--onlyinitrd', '-a', 'x86_64', '-o', $os, '-p', 'compute',
             '-k', 'fixture', '-i', 'eth0', '--rootimgdir', '/work/image');
         push @args, '-g', 'fixture' if $family eq 'sles';
-        my ($rc, $out, $err) = $box->run('perl', "/repo/xCAT-server/share/xcat/netboot/$family/genimage",
-            @args, 'fixture-image');
+        my @genimage = ('perl', "/repo/xCAT-server/share/xcat/netboot/$family/genimage", @args, 'fixture-image');
+        my ($rc, $out, $err) = $box->run(@genimage);
         is($rc, 0, 'complete genimage caller succeeds') or diag($out, $err);
         my $module = $family eq 'rh' ? '98xcat' : '97xcat';
         my $stateless = $family eq 'ubuntu' ? 2 : 1;
@@ -84,6 +84,27 @@ SH
             ok(!-e "$path/xcat-rootimg-fetch.sh", 'an image without a receiver gets no UFTP fetch helper');
         }
         if ($family eq 'sles') {
+            my $init = "$box->{root}/$image/etc/init.d";
+            ok(-f "$init/statelite" && -x "$init/statelite", 'the image contains the executable statelite script');
+            is(scalar(read_binary("$init/statelite")),
+                scalar(read_binary(repo_path('xCAT-server/share/xcat/netboot/add-on/statelite/rc.statelite'))),
+                'the installed script matches the packaged asset') if -f "$init/statelite";
+            {
+                local $box->{mounts} = [ '--tmpfs', '/repo/xCAT-server/share/xcat/netboot/add-on/statelite' ];
+                $box->write("$image/boot/vmlinuz-fixture", "replacement\n");
+                my ($status, $stdout, $stderr) = $box->run(@genimage);
+                isnt($status, 0, 'genimage fails without the statelite script');
+                like($stderr, qr/rc\.statelite/, 'the error names the missing script') or diag($stdout, $stderr);
+                is($box->read('work/image/kernel'), "kernel\n", 'a missing script leaves the previous kernel in place');
+            }
+            {
+                make_path($init);
+                local $box->{mounts} = [ '--ro-bind', $init, "/$image/etc/init.d" ];
+                my ($status, $stdout, $stderr) = $box->run(@genimage);
+                isnt($status, 0, 'genimage fails when the statelite script cannot be installed');
+                like($stderr, qr/rc\.statelite/, 'the error names the script that could not be copied') or diag($stdout, $stderr);
+                is($box->read('work/image/kernel'), "kernel\n", 'a failed script copy leaves the previous kernel in place');
+            }
             make_path("$box->{root}/work/xcat/lib/perl", "$box->{root}/work/xcat/share");
             symlink('/repo/perl-xCAT/xCAT', "$box->{root}/work/xcat/lib/perl/xCAT") or die $!;
             symlink('/repo/xCAT-server/share/xcat', "$box->{root}/work/xcat/share/xcat") or die $!;
