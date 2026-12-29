@@ -384,17 +384,11 @@ sub setstate {
     push @loaders, $dhcp_loader if ($dhcp_loader ne $loaders[0]);
 
     chdir("$bootloader_root");
-    if ($cref->{currstate} eq "offline" or $cref->{currstate} eq "boot") {
+    # A menu without a kernel and standby on SLES 15 or later need local boot.
+    my ($sle_major) = ($nodeos // '') =~ /^sles?(\d+)/i;
+    if ($cref->{currstate} eq "offline" or $cref->{currstate} eq "boot" or !$kern->{kernel}
+        or ($cref->{currstate} eq "standby" and ($sle_major // 0) >= 15)) {
         unlink(@loaders);
-    } elsif ($cref->{currstate} eq "standby" and $nodeos =~ /^sle/i) {
-        my $os_version = $nodeos;
-        $os_version =~ s/sles//i; # Strip sles if there
-        $os_version =~ s/sle//i; # String sle if there
-        if ($os_version >= "15") {
-            # Make sure for SLES15 or higher can still boot 
-            # from disk in "standby" state
-            unlink(@loaders);
-        }
     } else {
         foreach my $loader (grep { !-e $_ } @loaders) {
             symlink("grub2." . $nodearch, $loader);
@@ -820,6 +814,7 @@ sub process_request {
         $sub_req->({ command => ['setdestiny'],
                 node     => \@nodes,
                 inittime => [$inittime],
+                _completed_install => $request->{_completed_install},
                 arg      => \@args,
                 bootparams => \%bphash
                 }, \&pass_along);

@@ -10,6 +10,10 @@ use xCAT::Table;
 
 our @EXPORT_OK = qw(find_genesis_boot_files grub2_kernel_commands);
 
+sub vsmp_tftpdir {
+    return '/tftpboot/vsmp';
+}
+
 sub find_genesis_boot_files {
     my ($tftpdir, $arch) = @_;
     return unless defined($arch) && $arch =~ /\A[A-Za-z0-9_]+\z/;
@@ -32,6 +36,48 @@ sub find_genesis_boot_files {
     }
     return unless defined($initrd);
     return ($kernel, $initrd);
+}
+
+sub _destiny_error {
+    my ($reply) = @_;
+    for my $key (qw(errorcode error)) {
+        my $value = $reply->{$key};
+        return 1 if ref($value) eq 'ARRAY' ? $value->[0] : $value;
+    }
+    return 0;
+}
+
+sub set_node_destiny {
+    my ($sub_req, $callback, $request) = @_;
+    my @nodes = @{ $request->{node} };
+    my %ready = map { $_ => 1 } @nodes;
+    my $abort;
+
+    $sub_req->({ %$request, command => ['setdestiny'] }, sub {
+        my ($reply) = @_;
+        return unless $reply;
+        $abort = 1 if $reply->{errorabort} || _destiny_error($reply);
+        for my $entry (@{ $reply->{node} || [] }) {
+            next unless _destiny_error($entry);
+            my $node = $entry->{name} && $entry->{name}[0];
+            if (defined($node) && exists $ready{$node}) {
+                $ready{$node} = 0;
+            } else {
+                $abort = 1;
+            }
+        }
+        $callback->($reply);
+    });
+
+    return if $abort;
+    return grep { $ready{$_} } @nodes;
+}
+
+# During enact the saved state, not the prescript action, determines DHCP eligibility.
+sub dhcp_nodes {
+    my ($action, $chain, @nodes) = @_;
+    return @nodes unless $action eq 'enact';
+    return grep { ($chain->{$_}[0]{currstate} // '') !~ /^offline(?:\s|$)/ } @nodes;
 }
 
 sub volatile_addkcmdline {

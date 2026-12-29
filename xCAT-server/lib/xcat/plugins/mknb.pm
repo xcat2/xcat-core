@@ -182,6 +182,19 @@ sub _sha256_file {
     return ($digest, undef);
 }
 
+sub _preserve_genesis_access {
+    my ($path, $backup) = @_;
+    my ($mode, $uid, $gid) = (stat($path))[2, 4, 5];
+    return unless defined($mode);
+
+    my ($owner, $group) = (stat($backup))[4, 5];
+    return unless defined($owner);
+    if ($owner != $uid || $group != $gid) {
+        return unless chown($uid, $gid, $backup);
+    }
+    return chmod($mode & oct('777'), $backup);
+}
+
 sub _install_prebuilt_genesis {
     my ($source, $tftpdir, $arch) = @_;
     return (undef, "Invalid Genesis export directory: $source")
@@ -264,9 +277,12 @@ sub _install_prebuilt_genesis {
         }
 
         my $backup = "$staging/$artifact->[0].old";
-        unless (copy($destination, $backup)) {
+        # Only files replaced before the last rename can need rollback.
+        unless (copy($destination, $backup)
+            && ($artifact == $artifacts[-1] || _preserve_genesis_access($destination, $backup))) {
+            my $error = "$!";
             unlink(@staged, values(%backups));
-            return (undef, "Unable to preserve Genesis artifact: $destination");
+            return (undef, "Unable to preserve Genesis artifact: $destination: $error");
         }
         $backups{$destination} = $backup;
     }
