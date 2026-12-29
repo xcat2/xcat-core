@@ -649,8 +649,9 @@ sub process_request {
         }
         $oldmask = umask 0077;
     } elsif ($method =~ /squashfs/) {
-        $temppath = eval { mkdtemp("/tmp/packimage.$$.XXXXXXXX") }
-          or return $native_failure->("Cannot create a staging directory: $@");
+        # The staging tree stays beside the rootimg: /tmp can be a tmpfs that refuses user.* attributes.
+        $temppath = "$stage/rootimg";
+        mkdir($temppath, 0755) or return $native_failure->("Cannot create a staging directory: $!");
         chmod 0755, $temppath;
         # cpio cannot copy extended attributes, so a tar pipe stages the tree to keep file capabilities, ACLs and SELinux labels for mksquashfs.
         my $option = tar_xattr_options();
