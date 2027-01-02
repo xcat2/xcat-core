@@ -979,7 +979,9 @@ function msgutil_r {
       if [ "$?" != "0" ];then
          exec 3<>/dev/udp/$logserver/514 && logger -s -t $logtag -p local4.$msgtype "$msgstr" 1>&3  2>&1 && exec 3>&-
          if [ "$?" != "0" ];then
-            logger -s -t $logtag -p local4.$msgtype "$msgstr" 2>&1|nc $logserver 514 >/dev/null 2>&1
+            # nc keeps reading until the server closes, and the caller waits for nc.
+            # nmap-ncat applies -w only to the connect, so timeout bounds the idle read.
+            logger -s -t $logtag -p local4.$msgtype "$msgstr" 2>&1|timeout 5 nc -w 2 $logserver 514 >/dev/null 2>&1
             if [ "$?" != "0" ];then
                logger -t $logtag -p local4.$msgtype "$msgstr"
             fi
@@ -1043,9 +1045,32 @@ function xcat_wait_for_processes_to_exit {
     return 1
 }
 
+function xcat_in_chroot {
+    # curtin in-target runs the command as PID 1 of a new PID namespace with its own /proc.
+    # The root comparison below then finds no chroot.
+    case "$(cat "${XCAT_PROC:-/proc}/1/comm" 2>/dev/null)" in
+    systemd | init) ;;
+    *) return 0 ;;
+    esac
+    if command -v systemd-detect-virt >/dev/null 2>&1; then
+        systemd-detect-virt --quiet --chroot
+        return $?
+    fi
+    [ "$(stat -L -c %d:%i / 2>/dev/null)" != "$(stat -L -c %d:%i /proc/1/root/. 2>/dev/null)" ]
+}
+
 function xcat_restart_sshd_after_failed_service_restart {
     local sshd_cmd="${1:-/usr/sbin/sshd}"
     local PIDLIST
+
+    # The Ubuntu installer runs the postscripts in a chroot of the target, beside its own sshd on
+    # port 22. A second sshd cannot bind there. syncfiles runs after the first boot on these
+    # nodes (defer_syncfiles_to_postboot), and the installed sshd starts at that boot.
+    case "$OSVER" in
+    ubuntu* | debian*)
+        xcat_in_chroot && return 0
+        ;;
+    esac
 
     PIDLIST=`ps aux | grep -v grep | grep "/usr/sbin/sshd"|awk -F" " '{print $2}'|xargs`
     if [ -n "$PIDLIST" ]; then

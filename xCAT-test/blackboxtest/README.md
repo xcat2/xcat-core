@@ -291,8 +291,10 @@ and a paste.
 
 Each wire case sets its fixture up, runs, and tears it down from a `trap`.
 The wire cases carry no `ci_test`: while one runs, the management node is
-reconfigured. `github_action_xcat_test.pl` runs `prov_wire` after the
-`ci_test` set, then `dhcp_wire` once per DHCP backend installed:
+reconfigured. When `XCAT_CI_WIRE_TESTS=1`, `github_action_xcat_test.pl` runs
+`prov_wire` after the `ci_test` set, then `dhcp_wire` once per DHCP backend
+installed. The GitHub workflow does not set it, so the wire cases do not run
+there:
 
 ```bash
 FIX=/opt/xcat/share/xcat/tools/autotest/testcase/blackboxtest/dhcpfixture.sh

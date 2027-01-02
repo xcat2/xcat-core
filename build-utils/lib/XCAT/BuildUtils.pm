@@ -27,6 +27,7 @@ use Pod::Usage qw(pod2usage);
 use feature 'say';
 
 our @EXPORT_OK = qw(
+    mock_gpgkey_override
     source_date_epoch snap_release deb_version
     stage_probe_helpers XCAT_PROBE_HELPERS stage_genesis_base_sources
     stage_xcat_probe_sources stage_xcatsn_templates create_source_archive
@@ -45,6 +46,7 @@ our @EXPORT_OK = qw(
     buildinfo_text
     targetarch_from_target
     openeuler_build_target openeuler_repo_subdir package_skip_reason
+    openeuler_repo_url xcat_release_repo_text
     mock_config_text mock_build_owner prepare_mock_resultdirs
     genesis_chroot_name genesis_target_arch genesis_build_plan
     genesis_log_errors genesis_log_deny_rules deb_belongs_to_dist
@@ -959,14 +961,18 @@ sub cancel_build {
 # releases, and the suffixed rocky target mock cross-builds riscv64 through.
 my $EL_TARGET = qr/\A(?:alma|rocky|centos|rhel)(?:\+epel)?-/;
 
+# The targets that build xCAT-selinux: EL, and openSUSE Leap 16, the first
+# Leap that ships selinux-policy-devel and runs SELinux enforcing.
+my $SELINUX_TARGET = qr/$EL_TARGET|\Aopensuse-leap-16\./;
+
 my @PACKAGE_SKIPS = (
     {   package  => 'xCAT-genesis-base',
         prefixes => ['opensuse-'],
         reason   => 'openSUSE ships no legacy Genesis',
     },
     {   package  => 'xCAT-selinux',
-        only     => $EL_TARGET,
-        reason   => 'SELinux support is EL only',
+        only     => $SELINUX_TARGET,
+        reason   => 'SELinux support is EL and openSUSE Leap 16 only',
     },
 );
 
@@ -1002,6 +1008,60 @@ sub openeuler_repo_subdir {
     die "Unsupported openEuler build target '$target'\n"
         unless $target =~ /\Aopeneuler-((?:20|22|24)\.03(?:sp[1-9][0-9]*)?)-(x86_64|ppc64le)\z/;
     return "openeuler$1/$2";
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 openeuler_repo_url
+
+    Descriptions:
+        The xcat.org address of a published openEuler repository.
+    Arguments:
+        $channel: devel or latest
+        $repo:    xcat-core or xcat-dep
+        $target:  the build target, for example openeuler-24.03sp4-x86_64
+    Returns:
+        The base URL, or undef when $target is not an openEuler target.
+        Dies on an unknown channel or repository.
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub openeuler_repo_url {
+    my ($channel, $repo, $target) = @_;
+    my $subdir = openeuler_repo_subdir($target);
+    return undef unless defined $subdir;
+    die "Unknown repository channel '$channel'\n" unless $channel =~ /\A(?:devel|latest)\z/;
+    die "Unknown repository '$repo'\n" unless $repo =~ /\Axcat-(?:core|dep)\z/;
+    # The devel channel publishes the core as core-snap.
+    my $dir = $channel eq 'devel' && $repo eq 'xcat-core' ? 'core-snap' : $repo;
+    return "https://xcat.org/files/xcat/repos/openeuler/$channel/$dir/$subdir";
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 xcat_release_repo_text
+
+    Descriptions:
+        Point one xCAT-release repository file at the latest openEuler channel.
+    Arguments:
+        $contents: the text of xcat-core.repo or xcat-dep.repo
+        $repo:     xcat-core or xcat-dep
+        $target:   the openEuler build target
+    Returns:
+        The new text. Dies unless the file has exactly one EL baseurl line.
+
+=cut
+
+#-------------------------------------------------------------------------------
+sub xcat_release_repo_text {
+    my ($contents, $repo, $target) = @_;
+    my $url = openeuler_repo_url('latest', $repo, $target);
+    die "Not an openEuler build target: $target\n" unless defined $url;
+    my $suffix = $repo eq 'xcat-dep' ? '/rh$releasever/$basearch' : '';
+    my $changed = $contents =~ s{^baseurl=\S+/\Q$repo$suffix\E$}{baseurl=$url}mg;
+    die "Expected one bootstrap baseurl in $repo.repo\n" unless $changed == 1;
+    return $contents;
 }
 
 # The rpm architecture a mock target builds for. A target carries the arch as its
@@ -1360,6 +1420,43 @@ sub mock_config_text {
     # that only surfaces later as a confusing MN install failure. 'simple' isolation is a plain
     # chroot -- reliable for these RPM builds -- and sidesteps the nspawn cgroup race entirely.
     $text .= "config_opts['isolation'] = 'simple'\n";
+    $text .= mock_gpgkey_override($target);
+    return $text;
+}
+
+#-------------------------------------------------------------------------------
+
+=head3 mock_gpgkey_override
+
+    Descriptions: The mock configuration lines that replace a signing key the
+                  host cannot import with a current copy of the same key.
+
+    Arguments:
+        $target - the mock target, e.g. opensuse-leap-16.0-x86_64
+
+    Returns: the lines to append after the target configuration, or ''
+
+=cut
+
+#-------------------------------------------------------------------------------
+
+# rpm-sequoia rejects the ALP-Main key in distribution-gpg-keys 1.123 and
+# earlier: "No binding signature". dnf runs inside the chroot, so the
+# replacement is a URL, not a host path.
+my @MOCK_GPGKEY_OVERRIDES = (
+    [ qr/^opensuse-leap-16\./,
+      'file:///usr/share/distribution-gpg-keys/suse/RPM-GPG-KEY-SuSE-ALP-Main',
+      'https://download.opensuse.org/distribution/leap/16.0/repo/oss/gpg-pubkey-09d9ea69-68595a8c.asc' ],
+);
+
+sub mock_gpgkey_override {
+    my ($target) = @_;
+    my $text = '';
+    for my $o (@MOCK_GPGKEY_OVERRIDES) {
+        my ($match, $old, $new) = @$o;
+        next unless $target =~ $match;
+        $text .= "config_opts['dnf.conf'] = config_opts['dnf.conf'].replace('$old', '$new')\n";
+    }
     return $text;
 }
 

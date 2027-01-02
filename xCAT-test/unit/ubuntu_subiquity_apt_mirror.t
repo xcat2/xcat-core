@@ -45,6 +45,15 @@ for my $setting ('missing', 'override', 'cleared') {
             my $apt = $yaml->load_string($rendered)->{apt};
             is_deeply($apt->{'mirror-selection'}->{primary}, [{uri => $mirror}],
                 "$setting site, $name architecture, $release: primary mirror in YAML");
+            # Without a security entry curtin sends the -security pocket to
+            # security.ubuntu.com, a host a site with its own mirror may not reach.
+            if ($setting eq 'override') {
+                is_deeply($apt->{security}, [{arches => ['default'], uri => $override}],
+                    "$setting site, $name architecture, $release: security pocket uses the site mirror");
+            } else {
+                ok(!exists $apt->{security},
+                    "$setting site, $name architecture, $release: security pocket keeps the curtin default");
+            }
             if ($release eq 'ubuntu22.04') {
                 is($apt->{sources}->{'xcat-ubuntu-archive.list'}->{source},
                     "deb $mirror \$RELEASE main restricted universe multiverse",

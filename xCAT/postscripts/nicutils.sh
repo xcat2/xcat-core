@@ -756,6 +756,12 @@ function check_brctl() {
 function check_and_set_device_managed() {
     devname=$1
     rc=1
+    # nmcli reads "device show" with no name as every device, and "device set managed yes"
+    # as a device named "managed".
+    if [ -z "$devname" ]; then
+        log_error "check_and_set_device_managed needs a device name"
+        return 1
+    fi
     log_info "check_and_set_device_managed for device $devname"
     $nmcli device show $devname >/dev/null 2>/dev/null
     if [ $? -ne 0 ]; then
@@ -1796,8 +1802,13 @@ function create_vlan_interface_nmcli {
         log_info $cmd
         $cmd
     fi
+    # A VLAN without nicips, such as the port of a bridge, has no IP. nmcli gives a
+    # connection with no address ipv4.method auto, and NetworkManager runs DHCP on it.
+    if [ -z "$_ipaddrs" ]; then
+        _ipaddrs="ipv4.method disabled ipv6.method ignore"
+    fi
     #create VLAN connetion
-    cmd="$nmcli con add type vlan con-name $con_name dev $ifname id $(( 10#$vlanid )) method none $_ipaddrs $_mtu connection.autoconnect-priority 9 autoconnect yes connection.autoconnect-slaves 1 connection.autoconnect-retries 0"
+    cmd="$nmcli con add type vlan con-name $con_name dev $ifname id $(( 10#$vlanid )) $_ipaddrs $_mtu connection.autoconnect-priority 9 autoconnect yes connection.autoconnect-slaves 1 connection.autoconnect-retries 0"
     log_info $cmd
     $cmd
     log_info "create NetworkManager connection for $ifname.$vlanid"
@@ -2003,6 +2014,10 @@ function create_bridge_interface_nmcli {
     ipv4_addr=$(get_first_addr_ipv4 $_ipaddr)
     if [ $? -ne 0 ]; then
         log_error "No valid IP address get for $ifname, please check $ipaddrs"
+        return 1
+    fi
+    if [ -z "$_port" ]; then
+        log_error "bridge $ifname has no port device in nics.nicdevices"
         return 1
     fi
     # Check and set slave device status

@@ -84,7 +84,7 @@ sub xdie {
 
 sub check_package_result {
     my ($rc) = @_;
-    return unless $rc && defined(imgutils::openeuler_release_version($osver));
+    return unless imgutils::package_failure_is_fatal($rc, $osver, $gpgcheck);
     unuse_hackuname();
     xdie("RPM package manager invocation failed\n");
 }
@@ -384,6 +384,7 @@ if($onlyinitrd){
     $repnum -= 1;
     close($yumconfig);
     mkpath "$rootimg_dir/etc";
+    eval { imgutils::disable_grub_os_prober($rootimg_dir); 1 } or xdie($@);
 
 
     my $fd;
@@ -938,6 +939,7 @@ unless (defined(imgutils::openeuler_release_version($osver))) {
     mkpath "$rootimg_dir/etc/init.d";
     system("cp $cwd/../add-on/statelite/rc.statelite $rootimg_dir/etc/init.d/statelite");
     system("cp $cwd/../add-on/statelite/rc.localdisk $rootimg_dir/etc/init.d/localdisk");
+    imgutils::mask_sysv_helpers($rootimg_dir, qw(statelite localdisk));
 }
 
 # also need to add this file:

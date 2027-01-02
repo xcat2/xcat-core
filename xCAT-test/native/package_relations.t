@@ -17,7 +17,7 @@ my @platforms = (
     ['SLES12', 'suse_version 1315', 0], ['SLES15', 'suse_version 1500', 1],
     ['openEuler', 'openEuler 2', 0],
 );
-my @images = map { "xCAT-genesis-openembedded-$_" } qw(x86_64 ppc64le riscv64 s390x);
+my @images = map { "xCAT-genesis-openembedded-$_" } qw(x86_64 aarch64 ppc64le riscv64 s390x);
 my %legacy = (x86_64 => 'x86_64', ppc64le => 'ppc64', aarch64 => 'aarch64');
 for my $platform (@platforms) {
     my ($name, $macro, $weak) = @$platform;

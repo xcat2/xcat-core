@@ -75,7 +75,8 @@ function usage()
 	                                repository
 	  -x, --xcat-version=[VERSION]  specify the version of xCAT; imply the subdirectory
 	                                of corresponding xCAT version under
-	                                  https://xcat.org/files/xcat/repos/yum/  or
+	                                  https://xcat.org/files/xcat/repos/yum/,
+	                                  https://xcat.org/files/xcat/repos/openeuler/  or
 	                                  https://xcat.org/files/xcat/repos/apt/
 	                                cannot use with --xcat-core
 	  -y, --yes                     answer yes for all questions
@@ -590,6 +591,16 @@ function openeuler_repo_target()
 	*) warn_if_bad 1 "${GO_XCAT_ARCH}: unsupported openEuler architecture"; return 1 ;;
 	esac
 	echo "openeuler${GO_XCAT_LINUX_VERSION}/${GO_XCAT_ARCH}"
+}
+
+# openEuler repositories have their own root beside the EL yum tree.
+function yum_repo_root()
+{
+	if [[ "${GO_XCAT_LINUX_DISTRO}" = "openeuler" ]]; then
+		echo "${GO_XCAT_DEFAULT_BASE_URL}/openeuler"
+	else
+		echo "${GO_XCAT_DEFAULT_BASE_URL}/yum"
+	fi
 }
 
 function function_dispatch()
@@ -1615,10 +1626,10 @@ function add_xcat_core_repo_yum_or_zypper()
 	then
 		case "${ver}" in
 		"devel")
-			url="${GO_XCAT_DEFAULT_BASE_URL}/yum/devel/core-snap"
+			url="$(yum_repo_root)/devel/core-snap"
 			;;
 		*)
-			url="${GO_XCAT_DEFAULT_BASE_URL}/yum/${ver}/xcat-core"
+			url="$(yum_repo_root)/${ver}/xcat-core"
 			;;
 		esac
 		if [[ "${GO_XCAT_LINUX_DISTRO}" = "openeuler" ]]; then
@@ -1689,7 +1700,7 @@ function add_xcat_dep_common_repo_yum_or_zypper()
 	[[ -z "${ver}" ]] && ver="latest"
 
 	[[ -z "${url}" ]] &&
-		url="${GO_XCAT_DEFAULT_BASE_URL}/yum/${ver}/xcat-dep"
+		url="$(yum_repo_root)/${ver}/xcat-dep"
 	case "${url##*/}" in
 	*".repo"|*".tar"|*".tar.Z"|*".tar.bz"|*".tar.bz2"|*".tar.gz"|*".tar.xz"|*".tbz"|*".tbz2"|*".tgz"|*".tz"|*".txz")
 		return 0
@@ -1763,7 +1774,7 @@ function add_xcat_dep_repo_yum_or_zypper()
 	*) warn_if_bad 1 "${distro}: unsupported Linux distro" || return 1
 	esac
 	[[ -z "${url}" ]] &&
-		url="${GO_XCAT_DEFAULT_BASE_URL}/yum/${ver}/xcat-dep"
+		url="$(yum_repo_root)/${ver}/xcat-dep"
 	case "${url##*.}" in
 	"repo") # local repo file
 		add_repo_by_url_yum_or_zypper "${url}" "xcat-dep"
