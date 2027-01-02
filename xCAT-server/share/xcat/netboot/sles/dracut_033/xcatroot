@@ -166,13 +166,14 @@ elif [ -r /rootimg.tar.gz ] || [ -r /rootimg.tar.xz ]; then
   cd $NEWROOT
   [ "$xcatdebugmode" > "0" ] && logger -t $log_label -p debug "Extracting root filesystem:"
   echo -n "Extracting root filesystem:"
+  rootimg_skip_xattrs=$(rootimg_user_xattrs_option "$NEWROOT")
   if [ -r /rootimg.tar.gz ]; then
-    tar --selinux --xattrs-include='*' -zxf /rootimg.tar.gz
+    tar --selinux --xattrs-include='*' ${rootimg_skip_xattrs:+"$rootimg_skip_xattrs"} -zxf /rootimg.tar.gz
     if [ $? -ne 0 ]; then
         tar -zxf /rootimg.tar.gz
     fi
   elif [ -r /rootimg.tar.xz ]; then
-    tar --selinux --xattrs-include='*' -Jxf /rootimg.tar.xz
+    tar --selinux --xattrs-include='*' ${rootimg_skip_xattrs:+"$rootimg_skip_xattrs"} -Jxf /rootimg.tar.xz
     if [ $? -ne 0 ]; then
         tar -Jxf /rootimg.tar.xz
     fi

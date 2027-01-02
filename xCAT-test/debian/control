@@ -8,7 +8,8 @@ Homepage: https://xcat.org/
 
 Package: xcat-test
 Architecture: all
-Depends: ${perl:Depends}, python3
+Depends: ${perl:Depends}, python3, attr
+# The genimage cases need setfattr and getfattr from attr.
 # blackboxtest needs python3. Only its DHCP steps need scapy, and dhcp.py reports a missing
 # scapy itself. A hard Depends: on scapy also installs about 255 MB of its Recommends.
 Recommends: python3-scapy

@@ -25,6 +25,9 @@ BuildRequires: perl-Pod-Html
 BuildArch: noarch
 %endif
 
+# The genimage cases set and read user extended attributes with setfattr and getfattr.
+Requires: attr
+
 # blackboxtest's DHCP steps need scapy, which lives in EPEL on EL. A hard
 # Requires: would make this package uninstallable on a management node without
 # EPEL, so it is only recommended: blackboxtest exits 3 with a message naming

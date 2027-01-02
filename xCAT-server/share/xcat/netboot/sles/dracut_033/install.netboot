@@ -3,6 +3,8 @@ echo $drivers
 dracut_install wget tar cpio gzip modprobe touch echo cut wc xz sha256sum
 dracut_install grep ip hostname awk egrep grep dirname expr
 dracut_install mount.nfs
+# xcatroot asks setfattr whether the new root stores user extended attributes.
+inst_multiple -o setfattr
 dracut_install parted mke2fs bc mkswap swapon chmod mkfs mkfs.ext4 mkfs.xfs xfs_db
 inst "$moddir/xcat-updateflag" "/tmp/updateflag"
 inst "$moddir/xcatroot" "/sbin/xcatroot"

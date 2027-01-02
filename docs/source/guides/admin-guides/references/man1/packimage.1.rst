@@ -66,7 +66,7 @@ OPTIONS
 
 \ **-m| -**\ **-method**\ 
  
- Archive Method (cpio, tar, squashfs (requires overlayFS or aufs modules during provisioning), default is cpio)
+ Archive Method (cpio, tar, squashfs (requires overlayFS or aufs modules during provisioning), default is tar, or cpio with \ **--tracker**\ . A cpio archive does not keep extended attributes: file capabilities, ACLs and SELinux labels)
  
 
 
