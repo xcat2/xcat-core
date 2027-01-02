@@ -87,15 +87,24 @@ setup_node()
         printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/$f"
     done
     chmod 0755 "$fixture/bin"/*
+    add_lease 192.168.224.22 "$@"
+}
+
+# add_lease <address> <lease options> -- append a lease record for ens3. dhclient appends a
+# record at each renewal, so the last record is the current lease.
+add_lease()
+{
+    local address="$1"
+    shift
     {
         echo 'lease {'
         echo '  interface "ens3";'
-        echo '  fixed-address 192.168.224.22;'
+        echo "  fixed-address $address;"
         echo '  option subnet-mask 255.255.255.0;'
         echo '  option routers 192.168.224.1;'
         printf '%s\n' "$@"
         echo '}'
-    } >"$fixture/var/lib/dhcp/dhclient.ens3.leases"
+    } >>"$fixture/var/lib/dhcp/dhclient.ens3.leases"
 }
 
 # configeth_s <NAMESERVERS> <DOMAIN> -- run configeth -s ens3 and print the drop-in
@@ -135,4 +144,34 @@ configeth_s()
     [ "$status" -eq 0 ]
     printf '%s\n' "$output" | grep -qx '          - 192.0.2.53'
     printf '%s\n' "$output" | grep -qx '          - site.lab'
+}
+
+# An older lease with DNS options, then a renewal with other options.
+setup_renewed_node()
+{
+    setup_node '  option domain-name-servers 198.51.100.53;' \
+        '  option domain-name "old.test";' '  option domain-search "old.test";' || return
+    add_lease 192.168.224.23 "$@"
+}
+
+@test "configeth -s ignores the DNS options of an older lease when the renewal has none" {
+    setup_renewed_node
+    configeth_s '192.0.2.99' 'fallback.test'
+    [ "$status" -eq 0 ]
+    printf '%s\n' "$output" | grep -qx '        - 192.168.224.23/24'
+    printf '%s\n' "$output" | grep -qx '          - 192.0.2.99'
+    printf '%s\n' "$output" | grep -qx '          - fallback.test'
+    [[ "$output" != *'198.51.100.53'* ]]
+    [[ "$output" != *'old.test'* ]]
+}
+
+@test "configeth -s takes the name servers of the renewal and DOMAIN for its missing domain" {
+    setup_renewed_node '  option domain-name-servers 192.0.2.1;'
+    configeth_s '192.0.2.99' 'fallback.test'
+    [ "$status" -eq 0 ]
+    printf '%s\n' "$output" | grep -qx '          - 192.0.2.1'
+    printf '%s\n' "$output" | grep -qx '          - fallback.test'
+    [[ "$output" != *'198.51.100.53'* ]]
+    [[ "$output" != *'192.0.2.99'* ]]
+    [[ "$output" != *'old.test'* ]]
 }
