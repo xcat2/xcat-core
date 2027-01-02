@@ -83,32 +83,20 @@ my $kea_disjoint_reservations = 0;
 my $kea_local_dynamic_dhcp_owner = 0;
 my %kea_effective_service_owners;
 my %kea_local_server_cache;
-our $dhcpconffile = $^O eq 'aix' ? '/etc/dhcpsd.cnf' : '/etc/dhcpd.conf';
+our $dhcpconffile;
 my %dynamicranges; #track dynamic ranges defined to see if a host that resolves is actually a dynamic address
 our %netcfgs;
 our $distro = xCAT::Utils->osver();
 my $checkdomain=0;
 
-# dhcp 4.x will use /etc/dhcp/dhcpd.conf as the config file
+# AAsn::setup_DHCP reads the same file, so both take the path from conf_file.
+$dhcpconffile = xCAT::DHCP::Backend::ISC->conf_file(os => $^O, distro => $distro);
 our $dhcp6conffile;
-if ($^O ne 'aix' and not -e $dhcpconffile and -d "/etc/dhcp") {
-    $dhcpconffile = '/etc/dhcp/dhcpd.conf';
-}
 my $usingipv6;
 
 # define usage statement
 my $usage = "Usage: makedhcp -n\n\tmakedhcp -a\n\tmakedhcp -a -d\n\tmakedhcp -d noderange\n\tmakedhcp <noderange> [-s statements]\n\tmakedhcp -q\n\tmakedhcp [-h|--help]";
 
-
-# is this ubuntu ?
-if ($distro =~ /ubuntu.*/) {
-    if (-e '/etc/dhcp/') {
-        $dhcpconffile = '/etc/dhcp/dhcpd.conf';
-    }
-    else {
-        $dhcpconffile = '/etc/dhcp3/dhcpd.conf';
-    }
-}
 
 #-------------------------------------------------------
 
@@ -2885,11 +2873,17 @@ sub process_request
             print "xx";
         }
     }
-    if (not $::XCATSITEVALS{externaldhcpservers} and $^O ne 'aix'
-        and xCAT::DHCP::Backend::ISC->dhcp6_restart_needed(
-            changed => $restartdhcp6, ipv6 => $usingipv6)) {
-        xCAT::MsgUtils->trace($verbose_on_off, "d", "dhcp: restart dhcp6 service");
-        restart_dhcpd6();
+    if (not $::XCATSITEVALS{externaldhcpservers} and $^O ne 'aix') {
+        if (xCAT::DHCP::Backend::ISC->dhcp6_restart_needed(
+                changed => $restartdhcp6, ipv6 => $usingipv6)) {
+            xCAT::MsgUtils->trace($verbose_on_off, "d", "dhcp: restart dhcp6 service");
+            restart_dhcpd6();
+        }
+        elsif (xCAT::DHCP::Backend::ISC->dhcp6_stop_needed(
+                ipv6 => $usingipv6, debian => ($distro =~ /^(?:ubuntu|debian)/i))) {
+            xCAT::MsgUtils->trace($verbose_on_off, "d", "dhcp: stop the unused dhcp6 service");
+            stop_unused_dhcpd6();
+        }
     }
     # Outside the restart branch, because radvd can be down while its configuration is
     # already correct. A call that reached this only when dhcpd6 restarted could never try
@@ -5797,7 +5791,21 @@ sub configure_router_advertisements
 
 sub restart_dhcpd6
 {
+    xCAT::Utils->enableservice("dhcp6");
     return xCAT::Utils->restartservice("dhcp6");
+}
+
+# The isc-dhcp-server postinst starts dhcpd6 before xCAT configures it. With no IPv6 network
+# it has no subnet6 to serve and exits, and systemd keeps the unit failed. restart_dhcpd6
+# enables it again when a network becomes IPv6.
+sub stop_unused_dhcpd6
+{
+    my $unit = xCAT::Utils->servicemap("dhcp6", 1);
+    return unless $unit;
+    xCAT::Utils->stopservice("dhcp6");
+    xCAT::Utils->disableservice("dhcp6");
+    system("systemctl reset-failed $unit >/dev/null 2>&1");
+    return;
 }
 
 # Restart dhcpd on aix

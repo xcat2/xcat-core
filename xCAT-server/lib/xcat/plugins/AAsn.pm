@@ -623,6 +623,13 @@ sub setup_DHCP
 
     # if on the MN check to see if DHCP is running, and start it if not.
     if (xCAT::Utils->isMN()) {    # on the MN
+        # Before makedhcp -n the ISC configuration declares no subnet and dhcpd exits at
+        # start. makedhcp -n starts it.
+        if ($dhcpservice eq 'dhcp') {
+            require xCAT::DHCP::Backend::ISC;
+            return 0 unless xCAT::DHCP::Backend::ISC->conf_file_declares_subnet(
+                os => $^O, distro => xCAT::Utils->osver());
+        }
         my $retcode = xCAT::Utils->checkservicestatus($dhcpservice);
         if ($retcode != 0) {
             $rc = xCAT::Utils->startservice($dhcpservice);
