@@ -1,0 +1,2 @@
+#INCLUDE:compute.openeuler.pkglist#
+systemd-pam

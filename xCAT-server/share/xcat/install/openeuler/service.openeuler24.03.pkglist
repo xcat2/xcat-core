@@ -1,0 +1,2 @@
+#INCLUDE:${XCATROOT}/share/xcat/install/openeuler/service.openeuler.pkglist#
+systemd-pam

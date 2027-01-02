@@ -19,6 +19,7 @@ $ENV{XCATROOT} = repo_path('xCAT-server');
 $ENV{XCATCFG} = "SQLite:$dir/db";
 require xCAT::Table;
 require xCAT::Template;
+require xCAT::SvrUtils;
 
 my %site_values = (
     installdir => "$dir/install", tftpdir => "$dir/tftpboot", master => '192.0.2.1',
@@ -44,16 +45,19 @@ for my $entry (
     $tab->close();
 }
 
-for my $profile (qw(compute service)) {
-    my $template = "$ENV{XCATROOT}/share/xcat/install/openeuler/$profile.openeuler.tmpl";
-    my $pkglist = "$ENV{XCATROOT}/share/xcat/install/openeuler/$profile.openeuler.pkglist";
+for my $case (map { my $p = $_; map { [ $p, $_ ] } qw(openeuler24.03sp3 openeuler22.03sp4 openeuler24.03sp4) } qw(compute service)) {
+    my ($profile, $os) = @$case;
+    my $shipped = "$ENV{XCATROOT}/share/xcat/install/openeuler";
+    my $pkglist = xCAT::SvrUtils::get_pkglist_file_name($shipped, $profile, $os, 'x86_64');
     my $custom = "$dir/custom/$profile.tmpl";
-    write_text($custom, read_text($template));
-    my $out = "$dir/$profile.ks";
+    write_text($custom, read_text("$shipped/$profile.openeuler.tmpl"));
+    my $out = "$dir/$profile.$os.ks";
     my $error = xCAT::Template->subvars($custom, $out, 'oe-node', $pkglist,
         '/install/custom-media,/install/supplementary', 'openeuler', undef, { xcatmaster => '192.0.2.1' });
-    ok(!$error, "$profile renders with a template outside the shipped asset directory") or diag($error);
+    ok(!$error, "$profile $os renders with a template outside the shipped asset directory") or diag($error);
     my $ks = read_text($out);
+    like($ks, qr/^openssh-server$/m, "$profile $os keeps the common packages");
+    like($ks, qr/^systemd-pam$/m, "$profile $os includes the release package list");
     like($ks, qr/^network --onboot=yes --bootproto=dhcp --device=52:54:00:12:34:56 --hostname=oe-node$/m,
         "$profile renders its actual node network identity");
     like($ks, qr{url --url http://.*\$nextserver.*:8080//install/custom-media},
