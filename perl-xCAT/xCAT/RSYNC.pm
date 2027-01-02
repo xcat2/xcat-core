@@ -105,20 +105,41 @@ sub synced_paths
 
 #-----------------------------------------------------------------------
 
+=head3 shell_quote
+
+    Descriptions:
+        A word that a POSIX shell reads back as the given string.
+    Arguments:
+        $str - the string
+    Returns:
+        the string in single quotes, each single quote written as '"'"'
+
+=cut
+
+#-----------------------------------------------------------------------
+sub shell_quote
+{
+    my ($str) = @_;
+    $str =~ s/'/'"'"'/g;
+    return "'$str'";
+}
+
+#-----------------------------------------------------------------------
+
 =head3 relabel_line
 
     Descriptions:
         A shell line that gives the synced paths the SELinux context of their location.
         rsync writes each file to a temporary name and renames it, so the file keeps the
         context of the temporary name. A synced /etc/resolv.conf is then etc_t, not
-        net_conf_t, and NetworkManager cannot replace it. The line never changes the copy
-        status: a node without SELinux or without restorecon skips it.
+        net_conf_t, and NetworkManager cannot replace it. A node without SELinux or
+        without restorecon skips it. Otherwise the line fails when restorecon fails.
     Arguments:
         $dest_user_host - [user@]host of the node, or undef for a copy on this host
         $sudo           - true when the copy runs rsync with sudo
         @paths          - the synced paths
     Returns:
-        the line, or an empty string when there is no path
+        the command, without a newline, or an empty string when there is no path
 
 =cut
 
@@ -129,10 +150,13 @@ sub relabel_line
     return '' unless @paths;
     my $prefix = $sudo ? 'sudo ' : '';
     my $cmd = "if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled && command -v restorecon >/dev/null 2>&1; then "
-      . "${prefix}restorecon -R " . join(' ', map { "'$_'" } @paths) . "; fi; true";
+      . "${prefix}restorecon -R " . join(' ', map { shell_quote($_) } @paths) . "; fi";
+
+    # ssh joins its arguments into one command for the shell of the node, so the
+    # command is quoted once for that shell and once for the local shell.
     return defined($dest_user_host)
-      ? "/usr/bin/ssh $dest_user_host \"$cmd\" >/dev/null 2>&1\n"
-      : "$cmd\n";
+      ? "/usr/bin/ssh $dest_user_host " . shell_quote($cmd) . " >/dev/null 2>&1"
+      : $cmd;
 }
 
 #-----------------------------------------------------------------------
@@ -276,11 +300,12 @@ sub remote_copy_command
 
         }
 
-        # The script exits with the status of the last copy. Keep it across the relabel.
+        # The script exits with the status of the last copy, or 1 when only the relabel fails.
         if ($^O ne 'aix' && $usersh == 0) {
             print RSCYCCMDFILE "copy_status=\$?\n";
-            print RSCYCCMDFILE relabel_line(($localhost == 1 ? undef : $dest_user_host), $$config{'sudo'},
+            my $relabel = relabel_line(($localhost == 1 ? undef : $dest_user_host), $$config{'sudo'},
                 synced_paths($$config{'destDir_srcFile'}));
+            print RSCYCCMDFILE "$relabel || { [ \"\$copy_status\" -ne 0 ] || copy_status=1; }\n" if $relabel;
             print RSCYCCMDFILE "exit \"\$copy_status\"\n";
         }
 
