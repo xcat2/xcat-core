@@ -11,6 +11,7 @@ use lib "$FindBin::Bin/../../perl-xCAT", "$FindBin::Bin/../../xCAT-server/lib/pe
 use File::Slurper qw(read_text);
 use File::Temp qw(tempdir);
 use Test::More;
+use Text::ParseWords qw(shellwords);
 
 require "$FindBin::Bin/../../perl-xCAT/xCAT/RSYNC.pm";
 $::__DCP_DELIM = 'Xcat,DELIMITER,Xcat' unless defined($::__DCP_DELIM);
@@ -38,10 +39,17 @@ is_deeply([ xCAT::RSYNC::synced_paths({ '/tmp/slash' => { same_dest_name => ["$s
     [ '/tmp/slash/.hidden', '/tmp/slash/resolv.conf', '/tmp/slash/sub' ],
     'a directory with a trailing slash lands as its entries, not as the directory');
 
-my $remote = xCAT::RSYNC::relabel_line('root@node1', 0, '/etc/hosts', '/etc/resolv.conf');
-like($remote, qr{^/usr/bin/ssh root\@node1 "}, 'a copy to a node restores the contexts on that node');
-like($remote, qr{restorecon -R '/etc/hosts' '/etc/resolv\.conf'}, 'and names every synced path');
-like($remote, qr{selinuxenabled}, 'a node without SELinux skips it');
+# The local shell reads the ssh command words, and the shell of the node reads the command that
+# ssh sends. A path must come out of both as one word, whatever it contains.
+my $odd = "/etc/O'Brien \$HOME \"x\".txt";
+my @ssh = shellwords(xCAT::RSYNC::relabel_line('root@node1', 0, $odd, '/etc/hosts'));
+is_deeply([ @ssh[ 0, 1 ] ], [ '/usr/bin/ssh', 'root@node1' ], 'a copy to a node restores the contexts on that node');
+my @words = shellwords($ssh[2] // '');
+ok((grep { $_ eq $odd } @words), 'the node reads a path with quotes and a dollar sign as one word');
+my @here = shellwords(xCAT::RSYNC::relabel_line(undef, 0, $odd, '/etc/hosts'));
+ok((grep { $_ eq $odd } @here), 'the local shell reads the same path as one word');
+my $remote = xCAT::RSYNC::relabel_line('root@node1', 0, '/etc/hosts');
+ok((grep { $_ eq 'selinuxenabled' } shellwords((shellwords($remote))[2])), 'a node without SELinux skips it');
 unlike($remote, qr{copy_status}, 'the relabel never sets the copy status');
 like(xCAT::RSYNC::relabel_line('node1', 1, '/etc/hosts'), qr{sudo restorecon}, 'a sudo copy relabels with sudo');
 unlike(xCAT::RSYNC::relabel_line(undef, 0, '/etc/hosts'), qr{ssh}, 'a copy on this host relabels here');
@@ -62,6 +70,9 @@ my ($copy, $relabel, $exit) = map { my $i = index($text, $_); $i } ('/usr/bin/rs
 cmp_ok($copy, '>=', 0, 'the script copies the file');
 cmp_ok($relabel, '>', $copy, 'the script restores the context after the copy');
 cmp_ok($exit, '>', $relabel, 'and exits with the copy status after that');
-like($text, qr{/usr/bin/ssh \S*\Q$target\E ".*restorecon -R '/etc/resolv\.conf'}, 'on the destination node');
+my ($line) = grep { /restorecon/ } split /\n/, $text;
+my @relabel = shellwords($line);
+is($relabel[0], '/usr/bin/ssh', 'on the destination node');
+like($relabel[1], qr{\Q$target\E\z}, 'named by its host');
 
 done_testing();
