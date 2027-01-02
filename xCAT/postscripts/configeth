@@ -364,10 +364,13 @@ write_netplan_dns(){
     _netplan_render "$nic"
 }
 
-# dhclient_lease_option <lease file> <option> -- print the value of the last "option <option>"
-# line in a dhclient lease. The quotes and the spaces go, so a list comes out comma-separated.
+# dhclient_lease_option <lease file> <option> -- print the value of <option> in the last lease
+# record. The quotes and the spaces go, so a list comes out comma-separated.
+# dhclient appends a record at each renewal. An option that the last record omits prints
+# nothing, so the caller can use the site value instead of a value from an older lease.
 dhclient_lease_option(){
-    awk -v opt="$2" '$1 == "option" && $2 == opt { $1 = ""; $2 = ""; v = $0 }
+    awk -v opt="$2" '$1 == "lease" { v = "" }
+        $1 == "option" && $2 == opt { $1 = ""; $2 = ""; v = $0 }
         END { gsub(/[";[:space:]]/, "", v); print v }' "$1"
 }
 
