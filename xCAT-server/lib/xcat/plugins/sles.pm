@@ -107,6 +107,170 @@ sub autoyast_boot_args
 
 #-------------------------------------------------------
 
+=head3 _uses_agama
+
+    Descriptions: Whether a node os installs with Agama instead of linuxrc and AutoYaST.
+    Arguments: the node os
+    Returns: 1 for openSUSE Leap 16 and later, 0 otherwise
+=cut
+
+#-------------------------------------------------------
+sub _uses_agama
+{
+    my ($os) = @_;
+
+    # Leap 42 is older than Leap 15: the numbering restarted.
+    return (defined($os) && $os =~ /^leap(\d+)(?:\D|$)/ && $1 >= 16 && $1 < 42) ? 1 : 0;
+}
+
+#-------------------------------------------------------
+
+=head3 agama_boot_args
+
+    Descriptions: The kernel arguments of a diskful Agama install.
+    Arguments: the method, the install server, the port, the package directory prefix, the node
+    Returns: the arguments, with an IPv6 server bracketed
+=cut
+
+#-------------------------------------------------------
+sub agama_boot_args
+{
+    my ($httpmethod, $netserver, $httpport, $httpprefix, $node) = @_;
+    my $authority = xCAT::NetworkUtils::uri_authority($netserver, $httpport);
+    my $media     = "$httpmethod://$authority$httpprefix/1";
+
+    # The initrd names a local medium as its live root. A network boot has none, so dracut
+    # livenet fetches the live root over HTTP, and the repository is the copied media.
+    return "root=live:$media/LiveOS/squashfs.img"
+      . " inst.auto=$httpmethod://$authority/install/autoinst/$node"
+      . " inst.install_url=$media inst.finish=reboot rd.neednet=1";
+}
+
+#-------------------------------------------------------
+
+=head3 agama_network_args
+
+    Descriptions: The dracut ip= argument that configures the installer network of an
+                  Agama install. nm-initrd-generator reads it. The linuxrc hostip= arguments
+                  have no effect on Agama.
+    Arguments: a hash reference: mac, hostname, nameservers (array reference),
+               and ipv4 { ip, netmask, gateway } for a static IPv4 node,
+               or ipv6 { ip, prefix, gateway } for an IPv6-only node
+    Returns: the arguments. A node with no static address gets ip=dhcp.
+=cut
+
+#-------------------------------------------------------
+sub agama_network_args
+{
+    my ($net) = @_;
+
+    my ($v6, $cfg) = $net->{ipv6} ? (1, $net->{ipv6}) : (0, $net->{ipv4});
+    return ('ip=dhcp') unless $cfg && $cfg->{ip};
+
+    # dracut separates the fields with colons, so an IPv6 address is bracketed.
+    my $addr = sub { my ($a) = @_; return '' unless defined($a) && length($a); return $v6 ? "[$a]" : $a; };
+    my $iface = defined($net->{mac}) ? lc($net->{mac}) : '';
+    $iface =~ s/:/-/g;
+    my @dns = grep { defined($_) && length($_) && ($v6 ? /:/ : !/:/) } @{ $net->{nameservers} || [] };
+    splice(@dns, 2);
+
+    my @fields = (
+        $addr->($cfg->{ip}), '', $addr->($cfg->{gateway}),
+        $v6 ? $cfg->{prefix} : $cfg->{netmask},
+        $net->{hostname} // '', $iface, 'none', map { $addr->($_) } @dns
+    );
+    return ('ip=' . join(':', @fields));
+}
+
+#-------------------------------------------------------
+
+=head3 _static_ipv4_nameservers
+
+    Descriptions: The IPv4 name servers of a node, with <xcatmaster> resolved.
+    Arguments: the node, the gateway of the node
+    Returns: the addresses
+=cut
+
+#-------------------------------------------------------
+sub _static_ipv4_nameservers
+{
+    my ($node, $gateway) = @_;
+    my %nameservers = %{ xCAT::NetworkUtils->getNodeNameservers([$node]) };
+    my @ips;
+    foreach (split(",", $nameservers{$node} // '')) {
+        my $ip;
+        if ($_ eq '<xcatmaster>') {
+            my @ipd = xCAT::NetworkUtils->my_ip_facing($gateway);
+            unless ($ipd[0]) { $ip = $ipd[1]; }
+        } else {
+            (undef, $ip) = xCAT::NetworkUtils->gethostnameandip($_);
+        }
+        push @ips, $ip;
+    }
+    return @ips;
+}
+
+#-------------------------------------------------------
+
+=head3 _agama_node_network
+
+    Descriptions: Read the agama_network_args input of a node from the xCAT tables.
+    Arguments: the node, the MAC of its install NIC
+    Returns: the hash reference, or undef when a static node has no address
+=cut
+
+#-------------------------------------------------------
+sub _agama_node_network
+{
+    my ($node, $mac) = @_;
+    my %net = (mac => $mac);
+
+    if (xCAT::NetworkUtils->node_is_ipv6_only($node)) {
+        my ($ip, $hostname, $gateway, $prefix) = xCAT::NetworkUtils->getNodeNetworkCfg6($node);
+        return unless $ip && defined($prefix) && $prefix =~ /^\d+$/ && $prefix <= 128;
+        $gateway = xCAT::NetworkUtils->ipv6_server_for_node($node, $gateway)
+          if defined($gateway) && length($gateway);
+        my $servers = xCAT::NetworkUtils->getNodeNameservers([$node]);
+        $net{hostname}    = $hostname;
+        $net{ipv6}        = { ip => $ip, prefix => $prefix, gateway => $gateway };
+        $net{nameservers} = [ split(/,/, ($servers ? $servers->{$node} : undef) // '') ];
+    } elsif ($::XCATSITEVALS{managedaddressmode} =~ /static/) {
+        my ($ip, $hostname, $gateway, $netmask) = xCAT::NetworkUtils->getNodeNetworkCfg($node);
+        return unless $ip;
+        if ($gateway eq '<xcatmaster>') {
+            my @gatewayd = xCAT::NetworkUtils->my_ip_facing($ip);
+            unless ($gatewayd[0]) { $gateway = $gatewayd[1]; }
+        }
+        $net{hostname}    = $hostname;
+        $net{ipv4}        = { ip => $ip, netmask => $netmask, gateway => $gateway };
+        $net{nameservers} = [ _static_ipv4_nameservers($node, $gateway) ];
+    }
+    return \%net;
+}
+
+#-------------------------------------------------------
+
+=head3 _agama_node_scripts
+
+    Descriptions: The per-node scripts that an Agama profile fetches by URL. Agama reads a
+    profile as JSON, so the shell scripts stay in files of their own.
+    Arguments: the install directory, the node
+    Returns: one [template, output file] pair for the pre script and one for the post script
+=cut
+
+#-------------------------------------------------------
+sub _agama_node_scripts
+{
+    my ($installroot, $node) = @_;
+    my $scripts = "$::XCATROOT/share/xcat/install/scripts";
+    return (
+        [ "$scripts/pre.agama",  "$installroot/autoinst/$node.pre" ],
+        [ "$scripts/post.agama", "$installroot/autoinst/$node.post" ],
+    );
+}
+
+#-------------------------------------------------------
+
 =head3  _install_kcmdline
 
     Return the installer kernel command line of a diskful node.
@@ -118,6 +282,7 @@ sub autoyast_boot_args
 sub _install_kcmdline
 {
     my ($os, @args) = @_;
+    return agama_boot_args(@args) if _uses_agama($os);
     my $kcmdline = autoyast_boot_args(@args);
 
     # The Leap linuxrc fetches an installer update from the internet by default.
@@ -1117,6 +1282,14 @@ sub mkinstall
               );
         }
 
+        if (!$tmperr && _uses_agama($os)) {
+            foreach my $script (_agama_node_scripts($installroot, $node)) {
+                $tmperr = xCAT::Template->subvars($script->[0], $script->[1], $node,
+                    "", "", "", "", \%tmpl_hash);
+                last if $tmperr;
+            }
+        }
+
         if ($tmperr) {
             xCAT::MsgUtils->report_node_error($callback, $node, $tmperr);
             next;
@@ -1280,7 +1453,14 @@ sub mkinstall
                 $kcmdline .= " $net_params->{netdevice} ";
             }
 
-            if ( xCAT::NetworkUtils->node_is_ipv6_only($node) ) {
+            if (_uses_agama($os)) {
+                my $net = _agama_node_network($node, $mac);
+                unless ($net) {
+                    xCAT::MsgUtils->report_node_error($callback, $node, "cannot resolve the ip address of $node");
+                    next;
+                }
+                $kcmdline .= ' ' . join(' ', agama_network_args($net)) . ' ';
+            } elsif ( xCAT::NetworkUtils->node_is_ipv6_only($node) ) {
                 my @ipv6_args = static_ipv6_boot_args($node);
                 $kcmdline .= ' ' . join( ' ', @ipv6_args ) . ' ' if @ipv6_args;
             }
@@ -1293,7 +1473,7 @@ sub mkinstall
 
             #if site.managedaddressmode=static, specify the network configuration as kernel options
             #to avoid multicast dhcp
-            if ($::XCATSITEVALS{managedaddressmode} =~ /static/) {
+            if (!_uses_agama($os) && $::XCATSITEVALS{managedaddressmode} =~ /static/) {
                 my ($ipaddr, $hostname, $gateway, $netmask) = xCAT::NetworkUtils->getNodeNetworkCfg($node);
                 unless ($ipaddr) {
                     xCAT::MsgUtils->report_node_error($callback, $node, "cannot resolve the ip address of $node");
@@ -1306,21 +1486,7 @@ sub mkinstall
                 $kcmdline .= " hostip=$ipaddr netmask=$netmask gateway=$gateway  hostname=$hostname ";
 
 
-                my %nameservers = %{ xCAT::NetworkUtils->getNodeNameservers([$node]) };
-                my @nameserverARR = split(",", $nameservers{$node});
-                my @nameserversIP;
-                foreach (@nameserverARR)
-                {
-                    my $ip;
-                    if ($_ eq '<xcatmaster>') {
-                        my @ipd = xCAT::NetworkUtils->my_ip_facing($gateway);
-                        unless ($ipd[0]) { $ip = $ipd[1]; }
-                    } else {
-                        (undef, $ip) = xCAT::NetworkUtils->gethostnameandip($_);
-                    }
-                    push @nameserversIP, $ip;
-
-                }
+                my @nameserversIP = _static_ipv4_nameservers($node, $gateway);
 
                 if (scalar @nameserversIP) {
                     $kcmdline .= " Nameserver=" . join(",", @nameserversIP);
